@@ -125,8 +125,13 @@ public:
     query(const std::string& sql, const std::vector<Value>& params) override {
         StmtGuard g{mysql_stmt_init(h_)};
         if (!g.s) return std::unexpected(conn_error(h_, "stmt_init"));
-        if (mysql_stmt_prepare(g.s, sql.c_str(), sql.size()))
+        if (mysql_stmt_prepare(g.s, sql.c_str(), sql.size())) {
+            // MySQL (not MariaDB) refuses some statements -- START TRANSACTION,
+            // for one -- in the prepared protocol (1295). With no values to
+            // bind there is nothing to splice, so send those as plain text.
+            if (mysql_stmt_errno(g.s) == 1295 && params.empty()) return text_query(sql);
             return std::unexpected(stmt_error(g.s));
+        }
 
         const unsigned long want = mysql_stmt_param_count(g.s);
         if (want != params.size())
@@ -242,6 +247,31 @@ public:
             }
             r.rows.push_back(std::move(row));
         }
+        return r;
+    }
+
+    // A statement with no values, over the text protocol (multi-statements
+    // stay off, so one statement only). Any rows come back as text.
+    std::expected<Result, Error> text_query(const std::string& sql) {
+        if (mysql_real_query(h_, sql.c_str(), sql.size())) return std::unexpected(conn_error(h_));
+        Result r;
+        MYSQL_RES* res = mysql_store_result(h_);
+        if (!res) {
+            if (mysql_field_count(h_)) return std::unexpected(conn_error(h_));
+            r.affected = static_cast<std::int64_t>(mysql_affected_rows(h_));
+            return r;
+        }
+        const unsigned n = mysql_num_fields(res);
+        MYSQL_FIELD* fields = mysql_fetch_fields(res);
+        for (unsigned c = 0; c < n; ++c) r.columns.push_back({fields[c].name, type_name(fields[c].type)});
+        while (MYSQL_ROW row = mysql_fetch_row(res)) {
+            unsigned long* len = mysql_fetch_lengths(res);
+            Row out;
+            for (unsigned c = 0; c < n; ++c)
+                if (row[c]) out.emplace_back(std::string(row[c], len[c])); else out.emplace_back();
+            r.rows.push_back(std::move(out));
+        }
+        mysql_free_result(res);
         return r;
     }
 

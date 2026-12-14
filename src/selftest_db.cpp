@@ -4149,7 +4149,7 @@ void test_accounts_changed(Journal& j, Gate& g, Dialect d, const std::string& P)
           made ? j.undo_label() : made.error().message);
     check(P + "accounts changed: the password is nowhere in the step", j.undo_label().find(pw) == std::string::npos &&
           acct_says(j, id).find("pass") == std::string::npos, "");
-    if (my) {
+    if (my && !j.store().is_mysql()) {   // MySQL has no PASSWORD() to compare with
         auto pwok = g.query("SELECT authentication_string = PASSWORD(?) FROM mysql.user WHERE User = ? AND Host = ?",
                             {Value(pw), Value(who), Value(host)});
         check(P + "accounts changed: MariaDB has the password as typed (a quote and a backslash in it)",
@@ -4233,6 +4233,13 @@ void test_accounts_changed(Journal& j, Gate& g, Dialect d, const std::string& P)
 
     // Delete Account: gone; Ctrl+Z makes it again with its rights -- not its password.
     const std::string before = acct_says(j, id);
+    const bool mysql = my && j.store().is_mysql();
+    auto hash_now = [&]() -> std::string {   // MySQL: no PASSWORD(), so the stored hash itself
+        auto h = g.query("SELECT CONCAT(account_locked, HEX(authentication_string)) FROM mysql.user WHERE User = ? AND Host = ?",
+                         {Value(who), Value(host)});
+        return h && !h->rows.empty() && h->rows[0][0].as_text() ? *h->rows[0][0].as_text() : std::string{};
+    };
+    const std::string hash0 = mysql ? hash_now() : std::string{};
     auto del = verbs::delete_account(j, id);
     check(P + "accounts changed: Delete Account -- one step, named, gone (" + before + ")",
           del && j.undo_label() == "Delete Account " + account_words(who, host) && !mine(), del ? j.undo_label() : del.error().message);
@@ -4241,7 +4248,11 @@ void test_accounts_changed(Journal& j, Gate& g, Dialect d, const std::string& P)
     check(P + "accounts changed: Ctrl+Z makes it again with its rights here (contacts read · change)",
           back && a && says(a, "contacts") == "read · change" && acct_says(j, id) == before,
           back ? acct_says(j, id) : back.error().message);
-    if (my) {   // s021: with its own password back (the stored hash), not locked
+    if (mysql) {   // s021: the same stored hash back, not locked
+        const std::string h = hash_now();
+        check(P + "accounts changed: ... with its own password (MySQL keeps the hash Acorn puts back), not locked",
+              h.size() > 1 && h == hash0 && h[0] == 'N', h.substr(0, 1));
+    } else if (my) {   // s021: with its own password back (the stored hash), not locked
         auto lk = g.query("SELECT COALESCE(JSON_VALUE(g.Priv, '$.account_locked'), 'false'), u.authentication_string = PASSWORD(?) "
                           "FROM mysql.user u JOIN mysql.global_priv g ON g.User = u.User AND g.Host = u.Host "
                           "WHERE u.User = ? AND u.Host = ?", {Value(pw), Value(who), Value(host)});
