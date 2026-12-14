@@ -28,6 +28,7 @@ const char* to_string(Dialect d) {
     case Dialect::MariaDB:    return "MariaDB";
     case Dialect::PostgreSQL: return "PostgreSQL";
     case Dialect::DuckDB:     return "DuckDB";
+    case Dialect::SQLServer:  return "SQL Server";
     }
     return "?";
 }
@@ -132,6 +133,20 @@ FieldType duckdb(const std::string& s) {
     return FieldType::Unknown;
 }
 
+FieldType sqlserver(const std::string& s) {
+    if (s == "bit") return FieldType::Boolean;
+    static const char* ints[] = {"tinyint", "smallint", "int", "bigint"};
+    for (auto i : ints) if (s == i) return FieldType::Integer;
+    static const char* nums[] = {"decimal", "numeric", "float", "real", "money", "smallmoney"};
+    for (auto n : nums) if (s == n) return FieldType::Number;
+    if (s == "datetime2" || s == "smalldatetime" || s == "datetimeoffset") return FieldType::Timestamp;
+    if (s == "varbinary" || s == "binary" || s == "image") return FieldType::Container;
+    if (s == "varchar" || s == "nvarchar" || s == "char" || s == "nchar" || s == "text" || s == "ntext" ||
+        s == "uniqueidentifier" || s == "xml" || s == "sysname")
+        return FieldType::Text;
+    return FieldType::Unknown;
+}
+
 } // namespace
 
 FieldType map_type(Dialect d, std::string_view decl_type) {
@@ -144,6 +159,7 @@ FieldType map_type(Dialect d, std::string_view decl_type) {
     case Dialect::MariaDB:    return mariadb(raw, s);
     case Dialect::PostgreSQL: return postgres(s);
     case Dialect::DuckDB:     return duckdb(s);
+    case Dialect::SQLServer:  return sqlserver(s);
     }
     return FieldType::Unknown;
 }

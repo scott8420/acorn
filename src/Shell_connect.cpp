@@ -271,10 +271,15 @@ void Shell::on_engine_changed() {  // connect: file vs server rows
     const bool server = e && e->caps().needs_server;
     m_file_rows.set_visible(!server);
     m_server_rows.set_visible(server);
-    m_new_server_db.set_visible(server);
+    const bool makes = server && db::can_make_databases(e->dialect());
+    m_new_server_db.set_visible(makes);
+    m_database.set_placeholder_text(makes ? "leave empty to list them; a new name, then New Database"
+                                          : "leave empty to list them");
     m_create_offer.set_visible(false);
     if (e && server)
-        m_port.set_placeholder_text(e->dialect() == db::Dialect::MariaDB ? "3306" : "5432");
+        m_port.set_placeholder_text(e->dialect() == db::Dialect::MariaDB     ? "3306"
+                                    : e->dialect() == db::Dialect::SQLServer ? "1433"
+                                                                             : "5432");
 }
 
 void Shell::on_new_file() { new_file_dialog(false); }            // connect: Ctrl+N -- an empty file
@@ -325,6 +330,7 @@ void Shell::new_server_database(bool starter) {  // connect: make the named data
     db::Engine* e = i < m_engines.size() ? m_engines[i] : nullptr;
     m_stack.set_visible_child("connect");
     if (!e || !e->caps().needs_server) { set_status("Pick a server engine first (MySQL / MariaDB or PostgreSQL).", "error"); return; }
+    if (!db::can_make_databases(e->dialect())) { set_status("Acorn reads " + e->name() + " databases but can't make one yet.", "error"); return; }
     const std::string name = m_database.get_text();
     if (auto why = db::check_database_name(e->dialect(), name); !why.empty()) { set_status(why + ".", "error"); return; }
     if (m_worker.joinable()) return;
@@ -579,16 +585,20 @@ void Shell::on_connect_done() {  // connect: back on the UI thread
         }
         m_db_list = std::move(*listed);
         m_db_list_where = m_conn_label;
+        const auto* eng = current_engine();
+        const bool makes = eng && db::can_make_databases(eng->dialect());
         set_status(m_db_list.empty()
-                       ? "Connected, but there are no databases here you may open. Type a name in Database and "
-                         "press New Database to make one."
+                       ? std::string("Connected, but there are no databases here you may open.") +
+                             (makes ? " Type a name in Database and press New Database to make one." : "")
                        : std::to_string(m_db_list.size()) + " database" + (m_db_list.size() == 1 ? "" : "s") +
-                             " on this server -- click one to open it, or type a new name and press New Database.",
+                             " on this server -- click one to open it" +
+                             (makes ? ", or type a new name and press New Database." : "."),
                    "ok");
         show_database_list();
         return;
     }
-    if (!conn && missing) {   // the server is there, the database isn't: offer to make it
+    if (!conn && missing && current_engine() && db::can_make_databases(current_engine()->dialect())) {
+        // The server is there, the database isn't: offer to make it.
         set_status("There is no database " + m_pending.database + " on " +
                    (m_pending.host.empty() ? std::string("this server") : m_pending.host) +
                    " yet. Create it? Acorn can then change it, every step undoable.", "");

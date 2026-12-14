@@ -89,6 +89,18 @@ else()
                    "put duckdb.h in /usr/local/include, libduckdb.so in /usr/local/lib)")
 endif()
 
+# SQL Server: FreeTDS's DB-Library (Fedora: freetds-devel; Debian/Ubuntu: freetds-dev).
+find_path(SYBDB_INCLUDE_DIR sybdb.h PATH_SUFFIXES freetds)
+find_library(SYBDB_LIBRARY sybdb)
+if(SYBDB_INCLUDE_DIR AND SYBDB_LIBRARY)
+    acorn_engine(mssql engines/mssql/MssqlEngine.cpp)
+    target_include_directories(acorn-engine-mssql PRIVATE ${SYBDB_INCLUDE_DIR})
+    target_link_libraries(acorn-engine-mssql PRIVATE ${SYBDB_LIBRARY})
+else()
+    message(STATUS "FreeTDS (sybdb) not found -- the SQL Server engine will not be built "
+                   "(Fedora: freetds-devel)")
+endif()
+
 # Test-only plugin: a foreign ABI number, so the selftest proves the loader
 # refuses a stale .so. Lives in engines-test/, never installed.
 add_library(acorn-engine-badabi MODULE engines/test/BadAbi.cpp)

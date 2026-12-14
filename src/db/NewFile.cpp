@@ -55,6 +55,9 @@ std::expected<void, Error> new_server_database(Engine& engine, ConnectParams ser
     if (!engine.caps().needs_server)
         return std::unexpected(Error{Error::Code::Unsupported, engine.name() + " databases are files -- use New Database File"});
     const Dialect d = engine.dialect();
+    if (d != Dialect::MariaDB && d != Dialect::PostgreSQL)   // SQL Server: read-only for now
+        return std::unexpected(Error{Error::Code::Unsupported, "Acorn reads " + engine.name() +
+                                     " databases but can't make one yet"});
     if (auto why = check_database_name(d, name); !why.empty()) return std::unexpected(Error{Error::Code::Syntax, why});
 
     // Where to stand while making it: no database on MySQL / MariaDB; on
@@ -105,7 +108,7 @@ std::expected<void, Error> new_server_database(Engine& engine, ConnectParams ser
 bool acorn_made(Connection& c, Dialect d) {
     // DuckDB can't do most of the designer's ALTERs (no CASCADE links, no key
     // changes, nothing altered while an index or link leans on it): read-only.
-    if (d == Dialect::DuckDB) return false;
+    if (d == Dialect::DuckDB || d == Dialect::SQLServer) return false;
     if (d == Dialect::SQLite) {
         auto id = c.query("PRAGMA application_id");
         return id && !id->rows.empty() && id->rows[0][0].as_int() == std::int64_t{kAcornApplicationId};
@@ -122,11 +125,14 @@ std::expected<std::vector<DatabaseInfo>, Error> list_databases(Engine& engine, C
     const Dialect d = engine.dialect();
     server.read_only = true;
     server.create = false;
-    server.database = d == Dialect::PostgreSQL ? "postgres" : "";
+    server.database = d == Dialect::PostgreSQL ? "postgres" : d == Dialect::SQLServer ? "master" : "";
     auto c = engine.open(server);
     if (!c && d == Dialect::PostgreSQL) { server.database = "template1"; c = engine.open(server); }
     if (!c) return std::unexpected(c.error());
-    auto r = (*c)->query(d == Dialect::PostgreSQL
+    auto r = (*c)->query(d == Dialect::SQLServer   // the user's databases (not master, tempdb, model, msdb)
+        ? "SELECT name, 0 FROM sys.databases WHERE database_id > 4 AND state = 0 AND HAS_DBACCESS(name) = 1 "
+          "ORDER BY name COLLATE Latin1_General_BIN2"
+        : d == Dialect::PostgreSQL
         ? "SELECT datname::text, 0 FROM pg_database WHERE NOT datistemplate AND datallowconn "
           "AND has_database_privilege(datname, 'CONNECT') ORDER BY datname::text COLLATE \"C\""
         : "SELECT s.SCHEMA_NAME, EXISTS (SELECT 1 FROM information_schema.TABLES t "

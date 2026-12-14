@@ -1,8 +1,8 @@
 # How to add a database type
 
 Acorn talks to every database through a plugin, a small shared library named
-`acorn-engine-<id>.so`. SQLite, MySQL / MariaDB, PostgreSQL and DuckDB are four
-such plugins. This page shows how to write another.
+`acorn-engine-<id>.so`. SQLite, MySQL / MariaDB, PostgreSQL, DuckDB and SQL Server
+are five such plugins. This page shows how to write another.
 
 There are two cases, and it helps to know which one you're in first:
 
@@ -38,6 +38,7 @@ engines/sqlite/SqliteEngine.cpp      a file database (libsqlite3)
 engines/mariadb/MariadbEngine.cpp    a server, MySQL protocol (libmariadb)
 engines/postgres/PostgresEngine.cpp  a server, PostgreSQL protocol (libpq)
 engines/duckdb/DuckdbEngine.cpp      a file database with its own dialect (libduckdb)
+engines/mssql/MssqlEngine.cpp        a server, SQL Server's TDS protocol (FreeTDS)
 ```
 
 Each one is a few hundred lines and reads top to bottom: error codes, value
@@ -126,7 +127,11 @@ then build: the compiler will point at most of the places below.
   A database without users can say so, as SQLite does.
 - `src/Shell_connect.cpp`: the default port shown in Connect.
 
-A new dialect can start read-only, as DuckDB does: `acorn_made` returns
+A plugin may also smooth over small spelling differences itself: the SQL
+Server plugin turns Acorn's `LIMIT n OFFSET m` into `OFFSET m ROWS FETCH NEXT
+n ROWS ONLY`, so the rest of Acorn needn't know.
+
+A new dialect can start read-only, as DuckDB and SQL Server do: `acorn_made` returns
 false for it, so Acorn opens, browses, finds and prints, but never writes.
 Then only `Types.cpp` and the plugin itself need work; the rest can follow.
 

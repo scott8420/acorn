@@ -38,6 +38,12 @@ std::expected<void, Error> new_server_database(Engine& engine, ConnectParams ser
 // "" when `name` will do for a new database on `d`, else why not, in words.
 std::string check_database_name(Dialect d, const std::string& name);
 
+// Whether Acorn makes (and so may change) databases of this kind: SQLite files,
+// MySQL / MariaDB and PostgreSQL. DuckDB and SQL Server are read-only for now.
+inline bool can_make_databases(Dialect d) {
+    return d == Dialect::SQLite || d == Dialect::MariaDB || d == Dialect::PostgreSQL;
+}
+
 // Did Acorn make this database? (SQLite: the application id; a server: the
 // stamp table.) Asked on the read-only connection, before anything is opened
 // writable -- the one gate between "only reads" and "changes allowed".

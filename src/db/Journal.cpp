@@ -182,6 +182,17 @@ std::string decl_for(Dialect d, FieldType t) {
         case FieldType::Container: return "BLOB";
         default:                   return "VARCHAR";
         }
+    case Dialect::SQLServer:
+        switch (t) {
+        case FieldType::Integer:   return "bigint";
+        case FieldType::Number:    return "float";
+        case FieldType::Date:      return "date";
+        case FieldType::Time:      return "time";
+        case FieldType::Timestamp: return "datetime2";
+        case FieldType::Boolean:   return "bit";
+        case FieldType::Container: return "varbinary(max)";
+        default:                   return "nvarchar(max)";
+        }
     }
     return "TEXT";
 }
