@@ -8,6 +8,7 @@
 #include <gtkmm/cssprovider.h>
 #include "db/Loader.hpp"     // s004: engine plugins
 #include "db/Schema.hpp"
+#include "db/NewFile.hpp"   // DatabaseInfo: a server's databases
 #include "db/Journal.hpp"   // s005b: the door
 #include "db/Browse.hpp"    // s006b: a table's records, a page at a time
 #include "db/Script.hpp"    // s017a: a script's run
@@ -150,6 +151,7 @@ private:
     void shut(bool on);                          // long: no input while the worker has the connection
     void build_busy();                           // long: the line and Stop, over the window
     void show_schema();                          // category: connect: paint the table list
+    void show_database_list();                   // category: connect: the server's databases (Database box left empty)
     void set_status(const std::string& text, const char* kind);  // category: connect: "", "ok", "error"
     void fill_form(const core::SavedConnection& c);  // category: connect: a recent -> the form
     db::Engine* engine_by_id(const std::string& id) const;  // category: connect
@@ -420,6 +422,10 @@ private:
     std::mutex                      m_result_mx;
     std::unique_ptr<db::Connection> m_result_conn;
     db::Schema                      m_result_schema;
+    std::optional<std::vector<db::DatabaseInfo>> m_result_dbs;  // set when the connect only listed the databases
+    std::vector<db::DatabaseInfo>   m_db_list;                   // shown in the Connect panel; empty = show the schema
+    std::string                     m_db_list_where;             // "MariaDB / MySQL — acorn@host"
+
     std::string                     m_result_error;
     bool                            m_result_writable = false;
     bool                            m_result_missing = false;   // the server has no database by that name

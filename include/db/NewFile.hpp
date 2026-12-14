@@ -13,6 +13,8 @@
 
 #include <expected>
 #include <filesystem>
+#include <string>
+#include <vector>
 
 namespace acorn::db {
 
@@ -40,5 +42,15 @@ std::string check_database_name(Dialect d, const std::string& name);
 // stamp table.) Asked on the read-only connection, before anything is opened
 // writable -- the one gate between "only reads" and "changes allowed".
 bool acorn_made(Connection& c, Dialect d);
+
+// The databases on a server this account can open, system ones left out,
+// sorted by name. `acorn` is known on MySQL / MariaDB (one query finds every
+// stamp); on PostgreSQL it stays false (each database is its own connection).
+struct DatabaseInfo {
+    std::string name;
+    bool        acorn = false;
+    bool        known = true;    // false: Acorn didn't look (PostgreSQL)
+};
+std::expected<std::vector<DatabaseInfo>, Error> list_databases(Engine& engine, ConnectParams server);
 
 } // namespace acorn::db

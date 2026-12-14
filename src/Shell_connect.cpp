@@ -150,7 +150,7 @@ void Shell::build_connect_page() {  // connect: the Connect area
     };
     add("Host", m_host, "localhost");
     add("Port", m_port, "default");
-    add("Database", m_database, "a name -- or a new one, then New Database");
+    add("Database", m_database, "leave empty to list them; a new name, then New Database");
     add("User", m_user, "user name");
     add("Password", m_password, "from the keyring, if remembered");
     m_password.set_visibility(false);
@@ -238,6 +238,13 @@ void Shell::build_connect_page() {  // connect: the Connect area
     m_tables.set_activate_on_single_click(true);
     m_tables.signal_row_activated().connect([this](Gtk::ListBoxRow* row) {   // s004c
         const int i = row ? row->get_index() : -1;
+        if (!m_db_list.empty()) {   // the server's databases: pick one, open it
+            if (i >= 0 && static_cast<std::size_t>(i) < m_db_list.size()) {
+                m_database.set_text(m_db_list[i].name);
+                on_connect();
+            }
+            return;
+        }
         if (i >= 0 && static_cast<std::size_t>(i) < m_schema.tables.size())
             open_table(m_schema.tables[i].name);
     });
@@ -451,6 +458,20 @@ void Shell::start_connect(db::Engine* e, db::ConnectParams p) {  // connect: ope
         db::Schema schema;
         std::string error;
         bool writable = false;
+        if (create.empty() && e->caps().needs_server && p.database.empty()) {   // no name: list the databases
+            auto dbs = db::list_databases(*e, p);
+            std::fill(p.password.begin(), p.password.end(), '\0');
+            {
+                std::lock_guard lk(m_result_mx);
+                m_result_conn.reset();
+                m_result_error = dbs ? std::string{} : dbs.error().message;
+                m_result_writable = false;
+                m_result_missing = false;
+                m_result_dbs = dbs ? std::move(*dbs) : std::vector<db::DatabaseInfo>{};
+            }
+            m_connect_done.emit();
+            return;
+        }
         if (!create.empty()) {   // New Database on a server: make it (stamped) first
             if (auto made = db::new_server_database(*e, p, create); !made) {
                 {
@@ -506,17 +527,35 @@ void Shell::on_connect_done() {  // connect: back on the UI thread
     std::unique_ptr<db::Connection> conn;
     std::string error;
     bool writable = false, missing = false;
+    std::optional<std::vector<db::DatabaseInfo>> listed;
     {
         std::lock_guard lk(m_result_mx);
         conn = std::move(m_result_conn);
         error = std::move(m_result_error);
         writable = m_result_writable;
         missing = m_result_missing;
+        listed = std::exchange(m_result_dbs, std::nullopt);
         if (conn) m_schema = std::move(m_result_schema);
     }
     const std::string typed = std::exchange(m_pending_password, std::string{});
     const bool starter = std::exchange(m_pending_starter, false);   // s009b
     const bool sample = std::exchange(m_pending_sample, false);     // s010f
+    if (listed) {   // the Database box was empty: the server's databases, to pick from
+        if (!error.empty()) {
+            set_status("Could not list the databases: " + error, "error");
+            return;
+        }
+        m_db_list = std::move(*listed);
+        m_db_list_where = m_conn_label;
+        set_status(m_db_list.empty()
+                       ? "Connected, but there are no databases here you may open. Type a name in Database and "
+                         "press New Database to make one."
+                       : std::to_string(m_db_list.size()) + " database" + (m_db_list.size() == 1 ? "" : "s") +
+                             " on this server -- click one to open it, or type a new name and press New Database.",
+                   "ok");
+        show_database_list();
+        return;
+    }
     if (!conn && missing) {   // the server is there, the database isn't: offer to make it
         set_status("There is no database " + m_pending.database + " on " +
                    (m_pending.host.empty() ? std::string("this server") : m_pending.host) +
@@ -532,6 +571,7 @@ void Shell::on_connect_done() {  // connect: back on the UI thread
         if (auto lg = log::get(log::Area::App)) lg->warn("connect failed: {}", error);
         return;
     }
+    m_db_list.clear();   // a database is open: the panel shows its tables again
     // s005b: the old journal goes first (it holds the old gate); the new
     // connection is a gate with a fresh journal -- no step carries over.
     m_journal.reset();
@@ -605,10 +645,31 @@ void Shell::on_connect_done() {  // connect: back on the UI thread
     }
 }
 
+void Shell::show_database_list() {  // connect: the server's databases, one row each
+    while (auto* child = m_tables.get_first_child()) m_tables.remove(*child);
+    for (const auto& d : m_db_list) {
+        auto row = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 10);
+        row->set_margin(6);
+        auto name = Gtk::make_managed<Gtk::Label>(d.name);
+        name->set_xalign(0.0f);
+        name->set_hexpand(true);
+        name->set_ellipsize(Pango::EllipsizeMode::END);
+        row->append(*name);
+        if (!d.known) { m_tables.append(*row); continue; }
+        auto b = Gtk::make_managed<Gtk::Label>(d.acorn ? "MADE BY ACORN" : "READ-ONLY");
+        b->add_css_class("acorn-badge");
+        b->set_tooltip_text(d.acorn ? "Acorn made it: changes allowed, each one undoable"
+                                    : "Acorn only reads a database it didn't make");
+        row->append(*b);
+        m_tables.append(*row);
+    }
+}
+
 void Shell::show_schema() {  // connect: paint the table list
     paint_graph();   // s008b: the graph follows the schema
     paint_layouts(); // s010b: and the layouts
     if (m_stack.get_visible_child_name() == "accounts") paint_accounts();   // s019a
+    if (!m_db_list.empty()) { show_database_list(); return; }
     while (auto* child = m_tables.get_first_child()) m_tables.remove(*child);
     if (m_schema.tables.empty()) {
         auto empty = Gtk::make_managed<Gtk::Label>(

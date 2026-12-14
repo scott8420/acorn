@@ -110,4 +110,32 @@ bool acorn_made(Connection& c, Dialect d) {
     return t && *t == "Acorn";
 }
 
+std::expected<std::vector<DatabaseInfo>, Error> list_databases(Engine& engine, ConnectParams server) {
+    if (!engine.caps().needs_server)
+        return std::unexpected(Error{Error::Code::Unsupported, engine.name() + " databases are files"});
+    const Dialect d = engine.dialect();
+    server.read_only = true;
+    server.create = false;
+    server.database = d == Dialect::PostgreSQL ? "postgres" : "";
+    auto c = engine.open(server);
+    if (!c && d == Dialect::PostgreSQL) { server.database = "template1"; c = engine.open(server); }
+    if (!c) return std::unexpected(c.error());
+    auto r = (*c)->query(d == Dialect::PostgreSQL
+        ? "SELECT datname::text, 0 FROM pg_database WHERE NOT datistemplate AND datallowconn "
+          "AND has_database_privilege(datname, 'CONNECT') ORDER BY datname::text COLLATE \"C\""
+        : "SELECT s.SCHEMA_NAME, EXISTS (SELECT 1 FROM information_schema.TABLES t "
+          "  WHERE t.TABLE_SCHEMA = s.SCHEMA_NAME AND t.TABLE_NAME = 'acorn_stamp') "
+          "FROM information_schema.SCHEMATA s "
+          "WHERE s.SCHEMA_NAME NOT IN ('information_schema', 'mysql', 'performance_schema', 'sys') "
+          "ORDER BY BINARY s.SCHEMA_NAME");
+    if (!r) return std::unexpected(r.error());
+    std::vector<DatabaseInfo> out;
+    for (const auto& row : r->rows) {
+        const auto* n = row[0].as_text();
+        if (!n) continue;
+        out.push_back({*n, row[1].as_int().value_or(0) != 0, d != Dialect::PostgreSQL});
+    }
+    return out;
+}
+
 } // namespace acorn::db
