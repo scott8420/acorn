@@ -164,6 +164,12 @@ std::vector<std::string> account_sql(Dialect d, char q, const std::string& datab
         if (maria) {
             const auto [plugin, auth] = maria_secret(a.secret);
             if (plugin.empty()) return {};
+            if (a.mysql) {   // auth is 0x<hex>: a literal of its own, no quotes
+                if (auth.size() > 2 && !std::all_of(auth.begin() + 2, auth.end(),
+                                                    [](unsigned char ch) { return std::isxdigit(ch); }))
+                    return {};
+                return " IDENTIFIED WITH " + plugin + (auth.empty() ? "" : " AS " + (hide_password ? masked : auth));
+            }
             return " IDENTIFIED VIA " + plugin + " USING " + (hide_password && !auth.empty() ? masked : lit(d, auth));
         }
         if (a.secret.empty()) return " PASSWORD NULL";
@@ -243,6 +249,15 @@ bool Store::is_own_account(const std::string& name, const std::string& host) con
     return false;
 }
 
+bool Store::is_mysql() const {
+    if (m_dialect != Dialect::MariaDB) return false;
+    if (!m_mysql) {
+        auto r = m_conn.query("SELECT VERSION()");
+        m_mysql = r && !r->rows.empty() && text_of(r->rows[0][0]).find("MariaDB") == std::string::npos;
+    }
+    return *m_mysql;
+}
+
 std::string Store::database_name() const {
     auto r = m_conn.query(m_dialect == Dialect::MariaDB ? "SELECT DATABASE()" : "SELECT current_database()");
     return r && !r->rows.empty() ? text_of(r->rows[0][0]) : std::string{};
@@ -256,12 +271,16 @@ std::optional<Record> Store::get_account(const Id& id) const {
     a.host = host;
     if (m_dialect == Dialect::MariaDB) {
         // s021: how it logs in, too -- the stored hash and the lock.
-        auto u = m_conn.query("SELECT u.plugin, u.authentication_string, JSON_VALUE(g.Priv, '$.account_locked') "
-                              "FROM mysql.user u LEFT JOIN mysql.global_priv g ON g.User = u.User AND g.Host = u.Host "
-                              "WHERE u.User = ? AND u.Host = ?", {db::Value(name), db::Value(host)});
+        a.mysql = is_mysql();
+        auto u = m_conn.query(a.mysql
+            ? "SELECT plugin, HEX(authentication_string), account_locked FROM mysql.user WHERE User = ? AND Host = ?"
+            : "SELECT u.plugin, u.authentication_string, JSON_VALUE(g.Priv, '$.account_locked') "
+              "FROM mysql.user u LEFT JOIN mysql.global_priv g ON g.User = u.User AND g.Host = u.Host "
+              "WHERE u.User = ? AND u.Host = ?", {db::Value(name), db::Value(host)});
         if (!u) { fail(u.error().code, "can't read the server's accounts: " + u.error().message); return std::nullopt; }
         if (u->rows.empty()) return std::nullopt;
-        a.secret = text_of(u->rows[0][0]) + "\n" + text_of(u->rows[0][1]);
+        const std::string auth = text_of(u->rows[0][1]);
+        a.secret = text_of(u->rows[0][0]) + "\n" + (a.mysql && !auth.empty() ? "0x" + auth : auth);
         a.locked = yes(u->rows[0][2]);
         const std::string grantee = "'" + name + "'@'" + host + "'";
         auto s = m_conn.query("SELECT PRIVILEGE_TYPE FROM information_schema.SCHEMA_PRIVILEGES "

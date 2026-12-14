@@ -18,11 +18,9 @@ void Shell::build_shell() {  // zone: window + sidebar + stack
 
     auto header = Gtk::make_managed<Gtk::HeaderBar>();
 
-    // Brand logo at the start: a frameless button whose icon is a symbolic
-    // resource resolved from the compiled-in bundle (App registers it), so this
-    // one button exercises the resource pipeline. Click opens the About window
-    // (the dialog-lifetime exemplar).
-    m_logo_button.set_icon_name("acorn-logo-symbolic");
+    // Brand logo at the start: a frameless button showing the full-colour
+    // badge from the compiled-in bundle (App registers it). Click opens About.
+    m_logo_button.set_icon_name("acorn-badge");
     m_logo_button.set_has_frame(false);
     m_logo_button.add_css_class("acorn-logo");
     m_logo_button.set_tooltip_text("About Acorn");
@@ -112,6 +110,7 @@ Glib::RefPtr<Gio::Menu> Shell::build_menu() {  // zone: hamburger model
     auto app = Gio::Menu::create();
     app->append_submenu("Base Color", ground);
     app->append("Open the Sample at Startup", "win.sample-at-startup");   // s010f: a check box
+    app->append("How to Add a Database Type", "win.howto-engines");
     app->append("About Acorn", "win.about");
     app->append("Quit", "win.quit");
     menu->append_section(app);

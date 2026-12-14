@@ -8,6 +8,7 @@
 #include <gtkmm/cssprovider.h>
 #include "db/Loader.hpp"     // s004: engine plugins
 #include "db/Schema.hpp"
+#include "db/NewFile.hpp"   // DatabaseInfo: a server's databases
 #include "db/Journal.hpp"   // s005b: the door
 #include "db/Browse.hpp"    // s006b: a table's records, a page at a time
 #include "db/Script.hpp"    // s017a: a script's run
@@ -85,6 +86,7 @@ namespace acorn {
 
 class AboutWindow;
 class ShortcutsDialog;
+class HowtoWindow;
 class NewTableWindow;
 class ImportWindow;
 class DesignTableWindow;
@@ -115,6 +117,7 @@ private:
     void on_dump_registry();                     // category: handler: print the live widget tree
     void on_about();                             // category: handler: open the About window (dialog-lifetime exemplar)
     void on_shortcuts();                         // category: handler: open the keyboard reference
+    void on_howto();                             // category: handler: How to Add a Database Type
     void on_recent_open(const std::string& key); // category: handler: connect to a recent (parameterised)
     void on_recent_forget(const std::string& key); // category: handler: drop one recent + its stored password
     void on_recents_clear();                     // category: handler: drop them all + their passwords
@@ -127,6 +130,7 @@ private:
     void on_new_file();                          // category: connect: Ctrl+N -- make an empty SQLite file, open it
     void on_new_address_book();                  // category: connect: s009b -- a new file with the Address Book starter
     void new_file_dialog(bool starter);          // category: connect: the save dialog -> db::new_file -> connect
+    void new_server_database(bool starter);      // category: connect: the Database box's name -> db::new_server_database -> connect
     void on_connect();                           // category: connect: read the form -> keyring -> start
     void start_connect(db::Engine* e, db::ConnectParams p);  // category: connect: open + introspect on a worker
     void on_connect_done();                      // category: connect: back on the UI thread
@@ -147,9 +151,13 @@ private:
     void shut(bool on);                          // long: no input while the worker has the connection
     void build_busy();                           // long: the line and Stop, over the window
     void show_schema();                          // category: connect: paint the table list
+    void show_database_list();                   // category: connect: the server's databases (Database box left empty)
     void set_status(const std::string& text, const char* kind);  // category: connect: "", "ok", "error"
     void fill_form(const core::SavedConnection& c);  // category: connect: a recent -> the form
     db::Engine* engine_by_id(const std::string& id) const;  // category: connect
+    db::Engine* current_engine() const;   // connect: the engine picked in the list
+    db::Engine* pick_sqlite();
+    void pick_file_engine_by_ending();   // connect: .duckdb -> DuckDB, .sqlite -> SQLite   // connect: select SQLite in the engine list (nullptr: not installed)
 
     // ── tables (s004c) -- src/Shell_tables.cpp ──────────────────────────────
     void build_tables_page();                    // category: tables: the read-only schema browser
@@ -386,6 +394,9 @@ private:
     widgets::CheckButton            m_remember;      // "Remember the password in the keyring"
     widgets::Button                 m_browse;
     widgets::Button                 m_new_file;      // s005a
+    widgets::MenuButton             m_new_server_db; // a new database on the server, named in the Database box
+    widgets::Box                    m_create_offer;  // shown when the named server database isn't there: make it?
+    widgets::Button                 m_create_empty, m_create_book;
     widgets::Button                 m_connect;
     widgets::Label                  m_status;
     widgets::ListBox                m_tables;
@@ -414,8 +425,13 @@ private:
     std::mutex                      m_result_mx;
     std::unique_ptr<db::Connection> m_result_conn;
     db::Schema                      m_result_schema;
+    std::optional<std::vector<db::DatabaseInfo>> m_result_dbs;  // set when the connect only listed the databases
+    std::vector<db::DatabaseInfo>   m_db_list;                   // shown in the Connect panel; empty = show the schema
+    std::string                     m_db_list_where;             // "MariaDB / MySQL — acorn@host"
+
     std::string                     m_result_error;
     bool                            m_result_writable = false;
+    bool                            m_result_missing = false;   // the server has no database by that name
     db::Engine*                     m_pending_engine = nullptr;
     // What the connect in flight was asked for: on success it becomes a
     // recent, and (server, Remember ticked, password typed) the typed password
@@ -425,6 +441,7 @@ private:
     bool                            m_pending_remember = false;
     bool                            m_pending_from_keyring = false;
     bool                            m_pending_starter = false;   // s009b: fill the new file with the Address Book
+    std::string                     m_pending_create;            // a server database to make first (its name), or ""
     bool                            m_pending_sample = false;    // s010f: the sample -- fill it (when new) with make_sample, land on Browse
     core::StartupChoice             m_startup;                   // s010f: open the sample at startup?
     Glib::RefPtr<Gio::SimpleAction> m_startup_action;            // s010f: win.sample-at-startup (a check box)
@@ -634,6 +651,7 @@ private:
 
     // The About window: a hide-on-close singleton, built lazily on first open.
     std::unique_ptr<AboutWindow>    m_about;
+    std::unique_ptr<HowtoWindow>    m_howto;       // Help: How to Add a Database Type (ENGINES.md)
     std::unique_ptr<ShortcutsDialog> m_shortcuts;   // shortcut registry's GTK consumer (same lifetime stone)
 };
 

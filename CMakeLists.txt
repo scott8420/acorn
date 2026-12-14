@@ -75,6 +75,32 @@ else()
                    "(Fedora: libpq-devel)")
 endif()
 
+# DuckDB: no Fedora/Debian package; libduckdb comes as a zip from
+# github.com/duckdb/duckdb/releases (duckdb.h + libduckdb.so).
+find_path(DUCKDB_INCLUDE_DIR duckdb.h)
+find_library(DUCKDB_LIBRARY duckdb)
+if(DUCKDB_INCLUDE_DIR AND DUCKDB_LIBRARY)
+    acorn_engine(duckdb engines/duckdb/DuckdbEngine.cpp)
+    target_include_directories(acorn-engine-duckdb PRIVATE ${DUCKDB_INCLUDE_DIR})
+    target_link_libraries(acorn-engine-duckdb PRIVATE ${DUCKDB_LIBRARY})
+else()
+    message(STATUS "libduckdb not found -- the DuckDB engine will not be built "
+                   "(get libduckdb-linux-<arch>.zip from github.com/duckdb/duckdb/releases; "
+                   "put duckdb.h in /usr/local/include, libduckdb.so in /usr/local/lib)")
+endif()
+
+# SQL Server: FreeTDS's DB-Library (Fedora: freetds-devel; Debian/Ubuntu: freetds-dev).
+find_path(SYBDB_INCLUDE_DIR sybdb.h PATH_SUFFIXES freetds)
+find_library(SYBDB_LIBRARY sybdb)
+if(SYBDB_INCLUDE_DIR AND SYBDB_LIBRARY)
+    acorn_engine(mssql engines/mssql/MssqlEngine.cpp)
+    target_include_directories(acorn-engine-mssql PRIVATE ${SYBDB_INCLUDE_DIR})
+    target_link_libraries(acorn-engine-mssql PRIVATE ${SYBDB_LIBRARY})
+else()
+    message(STATUS "FreeTDS (sybdb) not found -- the SQL Server engine will not be built "
+                   "(Fedora: freetds-devel)")
+endif()
+
 # Test-only plugin: a foreign ABI number, so the selftest proves the loader
 # refuses a stale .so. Lives in engines-test/, never installed.
 add_library(acorn-engine-badabi MODULE engines/test/BadAbi.cpp)
@@ -162,7 +188,8 @@ set(ACORN_GRESOURCE_XML "${CMAKE_CURRENT_SOURCE_DIR}/resources/acorn.gresource.x
 set(ACORN_RESOURCES_C   "${CMAKE_CURRENT_BINARY_DIR}/acorn-resources.c")
 file(GLOB ACORN_RESOURCE_FILES
      "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons/scalable/apps/*.svg"
-     "${CMAKE_CURRENT_SOURCE_DIR}/resources/*.css")
+     "${CMAKE_CURRENT_SOURCE_DIR}/resources/*.css"
+     "${CMAKE_CURRENT_SOURCE_DIR}/ENGINES.md")
 add_custom_command(
     OUTPUT  "${ACORN_RESOURCES_C}"
     COMMAND "${GLIB_COMPILE_RESOURCES}"
@@ -218,6 +245,7 @@ add_executable(acorn
     src/Shell_ground.cpp
     src/Shell_sample.cpp   # s010f: the sample Address Book at startup
     src/ShortcutsDialog.cpp
+    src/HowtoWindow.cpp
     src/Registry.cpp
     src/Log.cpp
 )

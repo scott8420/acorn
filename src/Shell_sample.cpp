@@ -42,9 +42,7 @@ void Shell::bind_startup() {  // sample: the check box, the saved choice, the st
 
 void Shell::on_open_sample() {  // sample: make it if missing, then the normal connect
     if (m_worker.joinable()) return;   // a connect is already under way
-    db::Engine* e = nullptr;
-    for (std::size_t i = 0; i < m_engines.size(); ++i)
-        if (!m_engines[i]->caps().needs_server) { e = m_engines[i]; m_engine_pick.set_selected(i); break; }
+    db::Engine* e = pick_sqlite();
     if (!e) { set_status("No file engine (SQLite) is installed -- the sample needs it.", "error"); return; }
     const std::filesystem::path path = sample_file();
     bool fresh = false;

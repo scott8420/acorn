@@ -171,6 +171,28 @@ std::string decl_for(Dialect d, FieldType t) {
         case FieldType::Container: return "bytea";
         default:                   return "text";
         }
+    case Dialect::DuckDB:
+        switch (t) {
+        case FieldType::Integer:   return "BIGINT";
+        case FieldType::Number:    return "DOUBLE";
+        case FieldType::Date:      return "DATE";
+        case FieldType::Time:      return "TIME";
+        case FieldType::Timestamp: return "TIMESTAMP";
+        case FieldType::Boolean:   return "BOOLEAN";
+        case FieldType::Container: return "BLOB";
+        default:                   return "VARCHAR";
+        }
+    case Dialect::SQLServer:
+        switch (t) {
+        case FieldType::Integer:   return "bigint";
+        case FieldType::Number:    return "float";
+        case FieldType::Date:      return "date";
+        case FieldType::Time:      return "time";
+        case FieldType::Timestamp: return "datetime2";
+        case FieldType::Boolean:   return "bit";
+        case FieldType::Container: return "varbinary(max)";
+        default:                   return "nvarchar(max)";
+        }
     }
     return "TEXT";
 }
@@ -905,6 +927,7 @@ std::string check_name(const std::string& what, const std::string& name) {
 std::string check_new_table(const TableDef& t, const Schema& existing) {
     if (auto why = check_name("The table", t.name); !why.empty()) return why;
     if (lower(t.name).rfind("sqlite_", 0) == 0) return "Names starting with sqlite_ belong to SQLite";
+    if (lower(t.name) == "acorn_stamp") return "acorn_stamp is the name of Acorn's own mark on a database it made";
     for (const auto& x : existing.tables)
         if (lower(x.name) == lower(t.name))
             return std::string("There is already a ") + (x.kind == Table::Kind::View ? "view" : "table") +

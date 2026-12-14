@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- Acorn app icon: a round glass badge, a white acorn whose cap is a
+       database cylinder. -->
+  <defs>
+    <radialGradient id="orb" cx="0.5" cy="0.38" r="0.68">
+      <stop offset="0" stop-color="#ffc266"/>
+      <stop offset="0.65" stop-color="#ff9800"/>
+      <stop offset="1" stop-color="#d35400"/>
+    </radialGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.04"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.45"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.3"/>
+    </linearGradient>
+    <radialGradient id="shade" cx="0.5" cy="1.05" r="0.6">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="drop" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="2" stdDeviation="1.5" flood-color="#7a2e00" flood-opacity="0.22"/>
+    </filter>
+  </defs>
+  <circle cx="64" cy="66" r="56" fill="#000" opacity="0.25"/>
+  <circle cx="64" cy="64" r="56" fill="url(#orb)"/>
+  <circle cx="64" cy="64" r="56" fill="url(#shade)"/>
+  <circle cx="64" cy="64" r="55" fill="none" stroke="url(#rim)" stroke-width="2"/>
+  <g fill="#ffffff" filter="url(#drop)" transform="translate(64 66) scale(4.6) translate(-8 -8)">
+    <rect x="7.3" y="0.6" width="1.4" height="2.2" rx="0.7"/>
+    <path d="M2.4 4.4c0-1.1 2.5-1.9 5.6-1.9s5.6 0.8 5.6 1.9v1.6c0 1.1-2.5 1.9-5.6 1.9S2.4 7.1 2.4 6z"/>
+    <path d="M3.6 8.6c1.2 0.5 2.7 0.7 4.4 0.7s3.2-0.2 4.4-0.7c0 3.4-1.9 6.4-4.4 6.9-2.5-0.5-4.4-3.5-4.4-6.9z"/>
+  </g>
+  <path d="M18 56c2-22 22-40 46-40s44 18 46 40c-12-10-28-15-46-15s-34 5-46 15z" fill="url(#gloss)"/>
+</svg>
