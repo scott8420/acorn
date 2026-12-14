@@ -21,4 +21,24 @@ inline constexpr int kAcornApplicationId = 0x41636F72;
 
 std::expected<void, Error> new_file(Engine& engine, const std::filesystem::path& path);
 
+// A server database Acorn made carries this one-row table (made_by =
+// 'Acorn'): the server's version of the SQLite stamp. The server engines
+// leave it out of the schema, so no page ever shows it.
+inline constexpr const char* kStampTable = "acorn_stamp";
+
+// Make a new, empty database on a server (MySQL / MariaDB / PostgreSQL) and
+// stamp it. Like new_file it NEVER touches an existing database: a name that
+// is taken is refused with Error::Code::Exists. `server` says where and as
+// whom (its `database` is ignored); a database it made and couldn't stamp is
+// dropped again. The caller opens it the normal way.
+std::expected<void, Error> new_server_database(Engine& engine, ConnectParams server, const std::string& name);
+
+// "" when `name` will do for a new database on `d`, else why not, in words.
+std::string check_database_name(Dialect d, const std::string& name);
+
+// Did Acorn make this database? (SQLite: the application id; a server: the
+// stamp table.) Asked on the read-only connection, before anything is opened
+// writable -- the one gate between "only reads" and "changes allowed".
+bool acorn_made(Connection& c, Dialect d);
+
 } // namespace acorn::db

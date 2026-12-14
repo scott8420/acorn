@@ -244,6 +244,8 @@ public:
             "SELECT c.oid::int8, c.relname::text, c.relkind::text FROM pg_class c "
             "JOIN pg_namespace n ON n.oid = c.relnamespace "
             "WHERE n.nspname = current_schema() AND c.relkind IN ('r','p','v','m') "
+            "AND c.relname <> 'acorn_stamp' "   // Acorn's own mark (NewFile.hpp)
+
             "ORDER BY c.relkind IN ('v','m'), c.relname::text COLLATE \"C\"", {});
         if (!objs) return std::unexpected(objs.error());
         for (auto& o : objs->rows) {

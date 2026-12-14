@@ -17,6 +17,8 @@ namespace acorn {
 void Shell::bind_actions() {  // bindings: actions + recents group
     add_action("new-file",      sigc::mem_fun(*this, &Shell::on_new_file));
     add_action("new-address-book", sigc::mem_fun(*this, &Shell::on_new_address_book));   // s009b
+    add_action("new-server-db", [this] { new_server_database(false); });
+    add_action("new-server-address-book", [this] { new_server_database(true); });
     add_action("open-solution", sigc::mem_fun(*this, &Shell::on_open_solution));        // s009c
     add_action("repoint-solution", sigc::mem_fun(*this, &Shell::on_repoint_solution));  // s009c
     add_action("open-file",     sigc::mem_fun(*this, &Shell::on_open_file));

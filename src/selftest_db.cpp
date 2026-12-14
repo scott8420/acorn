@@ -5417,6 +5417,47 @@ ConnectParams parse_env(const char* s) {
     return p;
 }
 
+// New Database on a server: made and stamped, opens as Acorn's, the stamp
+// never shown, a taken name refused (the throwaway database is NOT Acorn's).
+void test_new_server_db(Engine* e, const ConnectParams& admin, const std::string& existing) {
+    const std::string P = e->id() + ": new database: ";
+    const std::string name = existing + "_new";
+    if (name.rfind("acorn_selftest_", 0) != 0) return;   // never any other name
+    auto made = new_server_database(*e, admin, name);
+    check(P + "made", made.has_value(), made ? "" : made.error().message);
+    if (!made) return;
+    auto twice = new_server_database(*e, admin, name);
+    auto taken = new_server_database(*e, admin, existing);
+    auto bad = new_server_database(*e, admin, " x");
+    check(P + "refused: a name that's taken (even one Acorn didn't make), a bad name",
+          !twice && twice.error().code == Error::Code::Exists && !taken && taken.error().code == Error::Code::Exists &&
+              !bad && check_database_name(e->dialect(), "") != "",
+          twice ? "made twice!" : twice.error().message);
+    ConnectParams ro = admin;
+    ro.read_only = true;
+    ro.database = name;
+    auto c = e->open(ro);
+    ConnectParams ro2 = ro;
+    ro2.database = existing;
+    auto other = e->open(ro2);
+    const bool ours = c && acorn_made(**c, e->dialect());
+    const bool theirs = other && acorn_made(**other, e->dialect());
+    check(P + "read on the read-only connection: Acorn made it; the throwaway one it didn't", ours && !theirs,
+          c ? "" : c.error().message);
+    auto sch = c ? (*c)->introspect() : std::unexpected(Error{Error::Code::Open, "no connection"});
+    check(P + "the stamp is not in the schema -- an empty database shows no tables",
+          sch && sch->tables.empty(), sch ? std::to_string(sch->tables.size()) : sch.error().message);
+    TableDef t;
+    t.name = "ACORN_STAMP";
+    t.columns = {{"x", decl_for(e->dialect(), FieldType::Text), true, std::nullopt, 0, false}};
+    check(P + "a new table can't take the stamp's name", !check_new_table(t, Schema{}).empty(), "");
+    c = std::unexpected(Error{Error::Code::Open, ""});
+    other = std::unexpected(Error{Error::Code::Open, ""});
+    auto a = e->open(admin);
+    auto d = a ? (*a)->query("DROP DATABASE " + (*a)->quote_ident(name)) : std::unexpected(a.error());
+    check(P + "dropped again", d.has_value(), d ? "" : d.error().message);
+}
+
 // A throwaway database on a server: create acorn_selftest_<pid>, run the
 // suite inside it, drop it. Only runs when ACORN_TEST_<ENGINE> is set -- the
 // selftest never goes looking for a server on its own.
@@ -5454,6 +5495,7 @@ void test_server(Engine* e, const char* env_name, const char* admin_db) {
     test_summaries(e, T.ro, std::string(e->id()) + ": ");   // s014b
     test_value_lists(e, T.ro, std::string(e->id()) + ": "); // s014c
     test_print(e, T.ro, std::string(e->id()) + ": ");       // s015a
+    test_new_server_db(e, admin, dbname);
 
     auto a2 = e->open(admin);
     std::string why = a2 ? "" : a2.error().message;

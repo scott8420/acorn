@@ -279,7 +279,8 @@ public:
         Schema s;
         auto objs = query(
             "SELECT TABLE_NAME, TABLE_TYPE FROM information_schema.TABLES "
-            "WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_TYPE = 'VIEW', BINARY TABLE_NAME", {});
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'acorn_stamp' "   // Acorn's own mark (NewFile.hpp)
+            "ORDER BY TABLE_TYPE = 'VIEW', BINARY TABLE_NAME", {});
         if (!objs) return std::unexpected(objs.error());
         for (auto& o : objs->rows) {
             Table t;

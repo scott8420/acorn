@@ -905,6 +905,7 @@ std::string check_name(const std::string& what, const std::string& name) {
 std::string check_new_table(const TableDef& t, const Schema& existing) {
     if (auto why = check_name("The table", t.name); !why.empty()) return why;
     if (lower(t.name).rfind("sqlite_", 0) == 0) return "Names starting with sqlite_ belong to SQLite";
+    if (lower(t.name) == "acorn_stamp") return "acorn_stamp is the name of Acorn's own mark on a database it made";
     for (const auto& x : existing.tables)
         if (lower(x.name) == lower(t.name))
             return std::string("There is already a ") + (x.kind == Table::Kind::View ? "view" : "table") +

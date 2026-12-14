@@ -30,6 +30,7 @@ Shell::Shell()
       m_remember("shell.connect.remember"),
       m_browse("shell.connect.browse"),
       m_new_file("shell.connect.new_file"),
+      m_new_server_db("shell.connect.new_server_db"),
       m_connect("shell.connect.connect"),
       m_status("shell.connect.status"),
       m_tables("shell.connect.tables"),

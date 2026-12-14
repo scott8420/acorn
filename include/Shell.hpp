@@ -127,6 +127,7 @@ private:
     void on_new_file();                          // category: connect: Ctrl+N -- make an empty SQLite file, open it
     void on_new_address_book();                  // category: connect: s009b -- a new file with the Address Book starter
     void new_file_dialog(bool starter);          // category: connect: the save dialog -> db::new_file -> connect
+    void new_server_database(bool starter);      // category: connect: the Database box's name -> db::new_server_database -> connect
     void on_connect();                           // category: connect: read the form -> keyring -> start
     void start_connect(db::Engine* e, db::ConnectParams p);  // category: connect: open + introspect on a worker
     void on_connect_done();                      // category: connect: back on the UI thread
@@ -386,6 +387,7 @@ private:
     widgets::CheckButton            m_remember;      // "Remember the password in the keyring"
     widgets::Button                 m_browse;
     widgets::Button                 m_new_file;      // s005a
+    widgets::MenuButton             m_new_server_db; // a new database on the server, named in the Database box
     widgets::Button                 m_connect;
     widgets::Label                  m_status;
     widgets::ListBox                m_tables;
@@ -425,6 +427,7 @@ private:
     bool                            m_pending_remember = false;
     bool                            m_pending_from_keyring = false;
     bool                            m_pending_starter = false;   // s009b: fill the new file with the Address Book
+    std::string                     m_pending_create;            // a server database to make first (its name), or ""
     bool                            m_pending_sample = false;    // s010f: the sample -- fill it (when new) with make_sample, land on Browse
     core::StartupChoice             m_startup;                   // s010f: open the sample at startup?
     Glib::RefPtr<Gio::SimpleAction> m_startup_action;            // s010f: win.sample-at-startup (a check box)

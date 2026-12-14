@@ -12,11 +12,14 @@ point at any engine.
 
 Acorns grow into trees. So do schemas.
 
-> **Status:** s004 -- connect to SQLite, MariaDB or PostgreSQL **read-only**
-> and browse the schema: every table's columns, types, keys, indexes and links.
-> File -> New Database File (Ctrl+N) makes an empty SQLite file -- it never
-> overwrites anything. Recent connections are remembered; server passwords go
-> to the GNOME keyring (libsecret), never to a file. Nothing writes yet.
+> **Status:** connect to SQLite, MySQL / MariaDB or PostgreSQL. Acorn only
+> reads a database it didn't make. A database Acorn made -- an SQLite file
+> (File -> New Database File, Ctrl+N) or a database on a server (pick the
+> server engine, type a name in Database, New Database) -- opens with changes
+> allowed, every one through the journal and undoable. Neither ever
+> overwrites anything that is already there. Recent connections are
+> remembered; server passwords go to the GNOME keyring (libsecret), never to
+> a file.
 
 ## Engines
 
@@ -27,8 +30,17 @@ whose client library isn't installed simply isn't offered.
 | Engine | Plugin | Status |
 |---|---|---|
 | SQLite | `acorn-engine-sqlite.so` (libsqlite3) | working |
-| MariaDB / MySQL | `acorn-engine-mariadb.so` (MariaDB Connector/C) | working |
+| MySQL / MariaDB | `acorn-engine-mariadb.so` (MariaDB Connector/C) | working |
 | PostgreSQL | `acorn-engine-postgres.so` (libpq) | working |
+
+How Acorn knows it made a database: an SQLite file carries
+`PRAGMA application_id` 'Acor'; a server database carries a one-row table,
+`acorn_stamp` (`made_by = 'Acorn'`), which Acorn never shows. The stamp is
+read on a read-only connection before anything is opened for writing.
+
+The MySQL / MariaDB plugin tells the two apart when it connects and uses the
+right SQL for each (accounts differ the most). Tested with MySQL 8.0 and
+MariaDB 10.11.
 
 Acorn SQL uses `?` placeholders on every engine (rewritten to `$n` for
 PostgreSQL), and values are always bound, never spliced into the SQL.
@@ -50,13 +62,15 @@ test entry, user `acorn_selftest`, removed again).
 only when you name one:
 
 ```bash
-ACORN_TEST_MARIADB="host=127.0.0.1 port=3306 user=me password=..." \
-ACORN_TEST_POSTGRES="host=127.0.0.1 port=5432 user=me password=..." \
+ACORN_TEST_MARIADB="host=127.0.0.1 port=3306 user=acorn password=..." \
+ACORN_TEST_POSTGRES="host=127.0.0.1 port=5432 user=acorn password=..." \
 ./build/acorn_selftest
 ```
 
-The user needs the right to create databases. The test creates one database
-named `acorn_selftest_<pid>`, works only inside it, and drops it. Without a
+`ACORN_TEST_MARIADB` takes a MySQL server too. Name the account `acorn`:
+the Accounts tests look for it. The user needs the right to create databases. The test creates
+`acorn_selftest_<pid>` (and, for New Database, `acorn_selftest_<pid>_new`),
+works only inside them, and drops them. Without a
 variable that engine is reported *skipped*.
 
 ## Build
