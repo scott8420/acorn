@@ -17,5 +17,7 @@
   <!-- s004: the skin. App loads it at APPLICATION priority. -->
   <gresource prefix="/io/github/scott8420/Acorn">
     <file>acorn.css</file>
+    <!-- Help -> How to Add a Database Type: the repo's own ENGINES.md. -->
+    <file alias="engines.md">../ENGINES.md</file>
   </gresource>
 </gresources>

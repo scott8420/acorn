@@ -25,6 +25,7 @@ void Shell::bind_actions() {  // bindings: actions + recents group
     add_action("dump-registry", sigc::mem_fun(*this, &Shell::on_dump_registry));
     add_action("about",         sigc::mem_fun(*this, &Shell::on_about));
     add_action("shortcuts",     sigc::mem_fun(*this, &Shell::on_shortcuts));
+    add_action("howto-engines", sigc::mem_fun(*this, &Shell::on_howto));
     add_action("quit",          [this]() { close(); });
 
     // Recents: a "recents" action group with PARAMETERISED verbs -- each menu

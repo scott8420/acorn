@@ -112,6 +112,7 @@ Glib::RefPtr<Gio::Menu> Shell::build_menu() {  // zone: hamburger model
     auto app = Gio::Menu::create();
     app->append_submenu("Base Color", ground);
     app->append("Open the Sample at Startup", "win.sample-at-startup");   // s010f: a check box
+    app->append("How to Add a Database Type", "win.howto-engines");
     app->append("About Acorn", "win.about");
     app->append("Quit", "win.quit");
     menu->append_section(app);

@@ -85,6 +85,7 @@ namespace acorn {
 
 class AboutWindow;
 class ShortcutsDialog;
+class HowtoWindow;
 class NewTableWindow;
 class ImportWindow;
 class DesignTableWindow;
@@ -115,6 +116,7 @@ private:
     void on_dump_registry();                     // category: handler: print the live widget tree
     void on_about();                             // category: handler: open the About window (dialog-lifetime exemplar)
     void on_shortcuts();                         // category: handler: open the keyboard reference
+    void on_howto();                             // category: handler: How to Add a Database Type
     void on_recent_open(const std::string& key); // category: handler: connect to a recent (parameterised)
     void on_recent_forget(const std::string& key); // category: handler: drop one recent + its stored password
     void on_recents_clear();                     // category: handler: drop them all + their passwords
@@ -637,6 +639,7 @@ private:
 
     // The About window: a hide-on-close singleton, built lazily on first open.
     std::unique_ptr<AboutWindow>    m_about;
+    std::unique_ptr<HowtoWindow>    m_howto;       // Help: How to Add a Database Type (ENGINES.md)
     std::unique_ptr<ShortcutsDialog> m_shortcuts;   // shortcut registry's GTK consumer (same lifetime stone)
 };
 

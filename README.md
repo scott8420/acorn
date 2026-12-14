@@ -26,6 +26,8 @@ Acorns grow into trees. So do schemas.
 Each engine is a plugin, `acorn-engine-<id>.so`, built over that engine's own
 C client library and installed to `<prefix>/lib/acorn/engines/`. An engine
 whose client library isn't installed simply isn't offered.
+To add another database type, see [ENGINES.md](ENGINES.md) (also in the app:
+Menu -> How to Add a Database Type).
 
 | Engine | Plugin | Status |
 |---|---|---|

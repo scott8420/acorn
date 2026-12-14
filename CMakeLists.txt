@@ -162,7 +162,8 @@ set(ACORN_GRESOURCE_XML "${CMAKE_CURRENT_SOURCE_DIR}/resources/acorn.gresource.x
 set(ACORN_RESOURCES_C   "${CMAKE_CURRENT_BINARY_DIR}/acorn-resources.c")
 file(GLOB ACORN_RESOURCE_FILES
      "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons/scalable/apps/*.svg"
-     "${CMAKE_CURRENT_SOURCE_DIR}/resources/*.css")
+     "${CMAKE_CURRENT_SOURCE_DIR}/resources/*.css"
+     "${CMAKE_CURRENT_SOURCE_DIR}/ENGINES.md")
 add_custom_command(
     OUTPUT  "${ACORN_RESOURCES_C}"
     COMMAND "${GLIB_COMPILE_RESOURCES}"
@@ -218,6 +219,7 @@ add_executable(acorn
     src/Shell_ground.cpp
     src/Shell_sample.cpp   # s010f: the sample Address Book at startup
     src/ShortcutsDialog.cpp
+    src/HowtoWindow.cpp
     src/Registry.cpp
     src/Log.cpp
 )

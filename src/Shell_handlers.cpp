@@ -1,6 +1,7 @@
 #include "Shell.hpp"
 #include "AboutWindow.hpp"
 #include "ShortcutsDialog.hpp"
+#include "HowtoWindow.hpp"
 #include "Log.hpp"
 #include "Registry.hpp"
 
@@ -23,6 +24,11 @@ void Shell::on_shortcuts() {  // handler: open the keyboard reference
     // the same list bind_accelerators() wires from, so the two can't drift.
     if (!m_shortcuts) m_shortcuts = std::make_unique<ShortcutsDialog>();
     m_shortcuts->show(*this);
+}
+
+void Shell::on_howto() {  // handler: Help -> How to Add a Database Type (ENGINES.md, from the resource)
+    if (!m_howto) m_howto = std::make_unique<HowtoWindow>();
+    m_howto->show(*this);
 }
 
 void Shell::on_about() {  // handler: open the About window (dialog-lifetime exemplar)
