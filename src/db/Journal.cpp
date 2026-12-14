@@ -171,6 +171,17 @@ std::string decl_for(Dialect d, FieldType t) {
         case FieldType::Container: return "bytea";
         default:                   return "text";
         }
+    case Dialect::DuckDB:
+        switch (t) {
+        case FieldType::Integer:   return "BIGINT";
+        case FieldType::Number:    return "DOUBLE";
+        case FieldType::Date:      return "DATE";
+        case FieldType::Time:      return "TIME";
+        case FieldType::Timestamp: return "TIMESTAMP";
+        case FieldType::Boolean:   return "BOOLEAN";
+        case FieldType::Container: return "BLOB";
+        default:                   return "VARCHAR";
+        }
     }
     return "TEXT";
 }

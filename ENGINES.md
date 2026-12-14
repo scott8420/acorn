@@ -1,13 +1,13 @@
 # How to add a database type
 
 Acorn talks to every database through a plugin, a small shared library named
-`acorn-engine-<id>.so`. SQLite, MySQL / MariaDB and PostgreSQL are three such
-plugins. This page shows how to write a fourth.
+`acorn-engine-<id>.so`. SQLite, MySQL / MariaDB, PostgreSQL and DuckDB are four
+such plugins. This page shows how to write another.
 
 There are two cases, and it helps to know which one you're in first:
 
 - **Same SQL, another door.** The database speaks SQL that one of Acorn's
-  three dialects already covers. For example, a server that is wire-compatible
+  dialects already covers. For example, a server that is wire-compatible
   with PostgreSQL, or a different client library for MySQL. You only write a
   plugin. Nothing else in Acorn changes.
 - **A new flavour of SQL.** The database has its own way of creating tables,
@@ -37,6 +37,7 @@ Copy the plugin nearest to yours and rename it:
 engines/sqlite/SqliteEngine.cpp      a file database (libsqlite3)
 engines/mariadb/MariadbEngine.cpp    a server, MySQL protocol (libmariadb)
 engines/postgres/PostgresEngine.cpp  a server, PostgreSQL protocol (libpq)
+engines/duckdb/DuckdbEngine.cpp      a file database with its own dialect (libduckdb)
 ```
 
 Each one is a few hundred lines and reads top to bottom: error codes, value
@@ -108,7 +109,7 @@ point `ACORN_ENGINE_PATH` at a folder of plugins.
 
 ## 6. A new flavour of SQL
 
-If `dialect()` can return one of the existing three, skip this step.
+If `dialect()` can return one of the existing dialects, skip this step.
 Otherwise add your dialect to `enum class Dialect` in `include/db/Types.hpp`,
 then build: the compiler will point at most of the places below.
 
@@ -124,6 +125,10 @@ then build: the compiler will point at most of the places below.
 - `src/db/Accounts.cpp` and `src/db/JournalAccounts.cpp`: the Accounts page.
   A database without users can say so, as SQLite does.
 - `src/Shell_connect.cpp`: the default port shown in Connect.
+
+A new dialect can start read-only, as DuckDB does: `acorn_made` returns
+false for it, so Acorn opens, browses, finds and prints, but never writes.
+Then only `Types.cpp` and the plugin itself need work; the rest can follow.
 
 ## 7. Test it
 

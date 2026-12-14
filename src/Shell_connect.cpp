@@ -284,9 +284,7 @@ void Shell::new_file_dialog(bool starter) {  // connect: make an SQLite file, op
     // s005a. db::new_file is the one place Acorn creates a database, and it
     // refuses ANY existing path -- even if the save dialog's own "Replace?"
     // was answered yes. Nothing existing is ever overwritten.
-    db::Engine* e = nullptr;
-    for (std::size_t i = 0; i < m_engines.size(); ++i)
-        if (!m_engines[i]->caps().needs_server) { e = m_engines[i]; m_engine_pick.set_selected(i); break; }
+    db::Engine* e = pick_sqlite();
     m_stack.set_visible_child("connect");
     if (!e) { set_status("No file engine (SQLite) is installed.", "error"); return; }
 
@@ -336,17 +334,24 @@ void Shell::new_server_database(bool starter) {  // connect: make the named data
     on_connect();
 }
 
-void Shell::on_browse_file() {  // connect: pick an SQLite file
+void Shell::on_browse_file() {  // connect: pick a database file (SQLite, DuckDB)
     auto dialog = Gtk::FileDialog::create();
     dialog->set_title("Open a database");
     auto filters = Gio::ListStore<Gtk::FileFilter>::create();
+    auto any = Gtk::FileFilter::create();
+    any->set_name("Database files");
     auto lite = Gtk::FileFilter::create();
     lite->set_name("SQLite databases");
-    for (auto p : {"*.sqlite", "*.sqlite3", "*.db", "*.db3"}) lite->add_pattern(p);
+    for (auto p : {"*.sqlite", "*.sqlite3", "*.db", "*.db3"}) { lite->add_pattern(p); any->add_pattern(p); }
+    auto duck = Gtk::FileFilter::create();
+    duck->set_name("DuckDB databases");
+    for (auto p : {"*.duckdb", "*.ddb"}) { duck->add_pattern(p); any->add_pattern(p); }
     auto all = Gtk::FileFilter::create();
     all->set_name("All files");
     all->add_pattern("*");
+    filters->append(any);
     filters->append(lite);
+    if (engine_by_id("duckdb")) filters->append(duck);
     filters->append(all);
     dialog->set_filters(filters);
     dialog->open(*this, [this, dialog](const Glib::RefPtr<Gio::AsyncResult>& res) {
@@ -361,11 +366,37 @@ void Shell::on_browse_file() {  // connect: pick an SQLite file
     });
 }
 
-void Shell::on_open_file() {  // connect: Ctrl+O -- SQLite + the file dialog
-    for (std::size_t i = 0; i < m_engines.size(); ++i)
-        if (!m_engines[i]->caps().needs_server) { m_engine_pick.set_selected(i); break; }
+void Shell::on_open_file() {  // connect: Ctrl+O -- the file dialog; the file's ending picks its engine
+    if (auto* cur = current_engine(); !cur || cur->caps().needs_server) pick_sqlite();
     m_stack.set_visible_child("connect");
     on_browse_file();
+}
+
+db::Engine* Shell::current_engine() const {  // connect
+    const auto i = m_engine_pick.get_selected();
+    return i < m_engines.size() ? m_engines[i] : nullptr;
+}
+
+// SQLite by its dialect, not "the first file engine": DuckDB is a file engine
+// too, and sorts first.
+db::Engine* Shell::pick_sqlite() {  // connect
+    for (std::size_t i = 0; i < m_engines.size(); ++i)
+        if (m_engines[i]->dialect() == db::Dialect::SQLite) { m_engine_pick.set_selected(i); return m_engines[i]; }
+    return nullptr;
+}
+
+// A file's ending picks its engine: .duckdb / .ddb -> DuckDB, .sqlite & co ->
+// SQLite. Only between file engines; a server pick is left alone.
+void Shell::pick_file_engine_by_ending() {  // connect
+    auto* cur = current_engine();
+    if (!cur || cur->caps().needs_server) return;
+    const auto ext = std::filesystem::path(m_path.get_text().raw()).extension().string();
+    const bool duck = ext == ".duckdb" || ext == ".ddb";
+    const bool lite = ext == ".sqlite" || ext == ".sqlite3" || ext == ".db" || ext == ".db3";
+    if (lite && cur->dialect() != db::Dialect::SQLite) pick_sqlite();
+    if (duck && cur->dialect() != db::Dialect::DuckDB)
+        for (std::size_t i = 0; i < m_engines.size(); ++i)
+            if (m_engines[i]->dialect() == db::Dialect::DuckDB) { m_engine_pick.set_selected(i); break; }
 }
 
 db::Engine* Shell::engine_by_id(const std::string& id) const {  // connect
@@ -391,6 +422,7 @@ void Shell::fill_form(const core::SavedConnection& c) {  // connect: a recent ->
 void Shell::on_connect() {  // connect: read the form -> keyring -> start
     if (m_worker.joinable()) return;                 // one at a time
     if (m_pending_create.empty()) m_create_offer.set_visible(false);
+    pick_file_engine_by_ending();
     const auto i = m_engine_pick.get_selected();
     if (i >= m_engines.size()) return;
     db::Engine* e = m_engines[i];

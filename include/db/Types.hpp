@@ -16,7 +16,7 @@ enum class FieldType {
     Text, Integer, Number, Date, Time, Timestamp, Boolean, Container, Unknown,
 };
 
-enum class Dialect { SQLite, MariaDB, PostgreSQL };
+enum class Dialect { SQLite, MariaDB, PostgreSQL, DuckDB };
 
 const char* to_string(FieldType t);
 const char* to_string(Dialect d);

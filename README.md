@@ -5,14 +5,14 @@ for GNOME, written in C++23 with gtkmm 4.
 
 You draw tables and the relationships between them, lay out forms by drag and
 drop, find records by filling in the form itself, and print reports and labels.
-Underneath sit real SQL engines -- SQLite, MariaDB / MySQL and PostgreSQL --
+Underneath sit real SQL engines -- SQLite, MariaDB / MySQL, PostgreSQL and DuckDB --
 so your data is never locked in Acorn's format. The *solution* (layouts,
 scripts, reports, labels) lives in its own document, beside the data, and can
 point at any engine.
 
 Acorns grow into trees. So do schemas.
 
-> **Status:** connect to SQLite, MySQL / MariaDB or PostgreSQL. Acorn only
+> **Status:** connect to SQLite, MySQL / MariaDB, PostgreSQL or DuckDB. Acorn only
 > reads a database it didn't make. A database Acorn made -- an SQLite file
 > (File -> New Database File, Ctrl+N) or a database on a server (pick the
 > server engine, type a name in Database, New Database) -- opens with changes
@@ -34,6 +34,12 @@ Menu -> How to Add a Database Type).
 | SQLite | `acorn-engine-sqlite.so` (libsqlite3) | working |
 | MySQL / MariaDB | `acorn-engine-mariadb.so` (MariaDB Connector/C) | working |
 | PostgreSQL | `acorn-engine-postgres.so` (libpq) | working |
+| DuckDB | `acorn-engine-duckdb.so` (libduckdb) | read-only: open and browse `.duckdb` files |
+
+DuckDB has no Fedora package: download `libduckdb-linux-amd64.zip` (or
+`-arm64`) from [DuckDB's releases](https://github.com/duckdb/duckdb/releases),
+put `duckdb.h` in `/usr/local/include` and `libduckdb.so` in `/usr/local/lib`,
+run `sudo ldconfig`, then build. Without it the DuckDB plugin is simply skipped.
 
 How Acorn knows it made a database: an SQLite file carries
 `PRAGMA application_id` 'Acor'; a server database carries a one-row table,

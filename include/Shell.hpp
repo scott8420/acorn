@@ -155,6 +155,9 @@ private:
     void set_status(const std::string& text, const char* kind);  // category: connect: "", "ok", "error"
     void fill_form(const core::SavedConnection& c);  // category: connect: a recent -> the form
     db::Engine* engine_by_id(const std::string& id) const;  // category: connect
+    db::Engine* current_engine() const;   // connect: the engine picked in the list
+    db::Engine* pick_sqlite();
+    void pick_file_engine_by_ending();   // connect: .duckdb -> DuckDB, .sqlite -> SQLite   // connect: select SQLite in the engine list (nullptr: not installed)
 
     // ── tables (s004c) -- src/Shell_tables.cpp ──────────────────────────────
     void build_tables_page();                    // category: tables: the read-only schema browser

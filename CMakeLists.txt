@@ -75,6 +75,20 @@ else()
                    "(Fedora: libpq-devel)")
 endif()
 
+# DuckDB: no Fedora/Debian package; libduckdb comes as a zip from
+# github.com/duckdb/duckdb/releases (duckdb.h + libduckdb.so).
+find_path(DUCKDB_INCLUDE_DIR duckdb.h)
+find_library(DUCKDB_LIBRARY duckdb)
+if(DUCKDB_INCLUDE_DIR AND DUCKDB_LIBRARY)
+    acorn_engine(duckdb engines/duckdb/DuckdbEngine.cpp)
+    target_include_directories(acorn-engine-duckdb PRIVATE ${DUCKDB_INCLUDE_DIR})
+    target_link_libraries(acorn-engine-duckdb PRIVATE ${DUCKDB_LIBRARY})
+else()
+    message(STATUS "libduckdb not found -- the DuckDB engine will not be built "
+                   "(get libduckdb-linux-<arch>.zip from github.com/duckdb/duckdb/releases; "
+                   "put duckdb.h in /usr/local/include, libduckdb.so in /usr/local/lib)")
+endif()
+
 # Test-only plugin: a foreign ABI number, so the selftest proves the loader
 # refuses a stale .so. Lives in engines-test/, never installed.
 add_library(acorn-engine-badabi MODULE engines/test/BadAbi.cpp)

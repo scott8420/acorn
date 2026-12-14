@@ -9,6 +9,9 @@ std::expected<void, Error> new_file(Engine& engine, const std::filesystem::path&
     namespace fs = std::filesystem;
     if (engine.caps().needs_server)
         return std::unexpected(Error{Error::Code::Unsupported, engine.name() + " databases live on a server, not in a file"});
+    if (engine.dialect() != Dialect::SQLite)   // DuckDB: Acorn opens its files, read-only, but doesn't make them
+        return std::unexpected(Error{Error::Code::Unsupported, "Acorn can open " + engine.name() +
+                                     " files but can't make one yet -- New makes an SQLite file"});
     if (path.empty())
         return std::unexpected(Error{Error::Code::NotFound, "no file name"});
     std::error_code ec;
@@ -100,6 +103,9 @@ std::expected<void, Error> new_server_database(Engine& engine, ConnectParams ser
 }
 
 bool acorn_made(Connection& c, Dialect d) {
+    // DuckDB can't do most of the designer's ALTERs (no CASCADE links, no key
+    // changes, nothing altered while an index or link leans on it): read-only.
+    if (d == Dialect::DuckDB) return false;
     if (d == Dialect::SQLite) {
         auto id = c.query("PRAGMA application_id");
         return id && !id->rows.empty() && id->rows[0][0].as_int() == std::int64_t{kAcornApplicationId};
