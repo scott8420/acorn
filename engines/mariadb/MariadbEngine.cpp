@@ -275,6 +275,9 @@ public:
         return r;
     }
 
+    // Four queries for the whole database (tables, columns, indexes, links),
+    // not three per table: information_schema is slow to read, the more so
+    // on a small machine, and Acorn reads the schema often.
     std::expected<Schema, Error> introspect() override {
         Schema s;
         auto objs = query(
@@ -282,77 +285,90 @@ public:
             "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'acorn_stamp' "   // Acorn's own mark (NewFile.hpp)
             "ORDER BY TABLE_TYPE = 'VIEW', BINARY TABLE_NAME", {});
         if (!objs) return std::unexpected(objs.error());
+        if (objs->rows.empty()) return s;
+        std::map<std::string, std::size_t> at;   // table name -> its place in s.tables
         for (auto& o : objs->rows) {
             Table t;
             t.name = *o[0].as_text();
             t.kind = (*o[1].as_text() == "VIEW") ? Table::Kind::View : Table::Kind::Table;
-
-            auto cols = query(
-                "SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, EXTRA "
-                "FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? "
-                "ORDER BY ORDINAL_POSITION", {t.name});
-            if (!cols) return std::unexpected(cols.error());
-            for (auto& c : cols->rows) {
-                Column col;
-                col.name = *c[0].as_text();
-                col.decl_type = *c[1].as_text();
-                col.type = map_type(Dialect::MariaDB, col.decl_type);
-                col.nullable = *c[2].as_text() == "YES";
-                // MariaDB >= 10.2.7 reports defaults as SQL; "NULL" means none.
-                if (auto d = c[3].as_text(); d && *d != "NULL") col.default_sql = *d;
-                col.auto_increment = c[4].as_text() &&
-                                     c[4].as_text()->find("auto_increment") != std::string::npos;
-                t.columns.push_back(std::move(col));
-            }
-
-            if (t.kind == Table::Kind::Table) {
-                auto idx = query(
-                    "SELECT INDEX_NAME, NON_UNIQUE, COLUMN_NAME, SEQ_IN_INDEX "
-                    "FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? "
-                    "ORDER BY BINARY INDEX_NAME, SEQ_IN_INDEX", {t.name});
-                if (!idx) return std::unexpected(idx.error());
-                for (auto& i : idx->rows) {
-                    const std::string name = *i[0].as_text();
-                    if (t.indexes.empty() || t.indexes.back().name != name) {
-                        Index ix;
-                        ix.name = name;
-                        ix.unique = i[1].as_int().value_or(1) == 0;
-                        ix.primary = name == "PRIMARY";
-                        t.indexes.push_back(std::move(ix));
-                    }
-                    auto& ix = t.indexes.back();
-                    ix.columns.push_back(i[2].as_text() ? *i[2].as_text() : "<expr>");
-                    if (ix.primary)
-                        if (auto* col = const_cast<Column*>(t.column(ix.columns.back())))
-                            col->pk_position = static_cast<int>(ix.columns.size());
-                }
-
-                auto fks = query(
-                    "SELECT k.CONSTRAINT_NAME, k.COLUMN_NAME, k.REFERENCED_TABLE_NAME, "
-                    "       k.REFERENCED_COLUMN_NAME, r.UPDATE_RULE, r.DELETE_RULE "
-                    "FROM information_schema.KEY_COLUMN_USAGE k "
-                    "JOIN information_schema.REFERENTIAL_CONSTRAINTS r "
-                    "  ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA "
-                    " AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME AND r.TABLE_NAME = k.TABLE_NAME "
-                    "WHERE k.TABLE_SCHEMA = DATABASE() AND k.TABLE_NAME = ? "
-                    "  AND k.REFERENCED_TABLE_NAME IS NOT NULL "
-                    "ORDER BY k.CONSTRAINT_NAME, k.ORDINAL_POSITION", {t.name});
-                if (!fks) return std::unexpected(fks.error());
-                for (auto& f : fks->rows) {
-                    const std::string name = *f[0].as_text();
-                    if (t.foreign_keys.empty() || t.foreign_keys.back().name != name) {
-                        ForeignKey fk;
-                        fk.name = name;
-                        fk.ref_table = *f[2].as_text();
-                        fk.on_update = *f[4].as_text();
-                        fk.on_delete = *f[5].as_text();
-                        t.foreign_keys.push_back(std::move(fk));
-                    }
-                    t.foreign_keys.back().columns.push_back(*f[1].as_text());
-                    t.foreign_keys.back().ref_columns.push_back(*f[3].as_text());
-                }
-            }
+            at[t.name] = s.tables.size();
             s.tables.push_back(std::move(t));
+        }
+        auto find = [&](const Value& v) -> Table* {
+            const auto* n = v.as_text();
+            if (!n) return nullptr;
+            auto it = at.find(*n);
+            return it == at.end() ? nullptr : &s.tables[it->second];
+        };
+
+        auto cols = query(
+            "SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, EXTRA "
+            "FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+            "ORDER BY BINARY TABLE_NAME, ORDINAL_POSITION", {});
+        if (!cols) return std::unexpected(cols.error());
+        for (auto& c : cols->rows) {
+            Table* t = find(c[0]);
+            if (!t) continue;
+            Column col;
+            col.name = *c[1].as_text();
+            col.decl_type = *c[2].as_text();
+            col.type = map_type(Dialect::MariaDB, col.decl_type);
+            col.nullable = *c[3].as_text() == "YES";
+            // MariaDB >= 10.2.7 reports defaults as SQL; "NULL" means none.
+            if (auto d = c[4].as_text(); d && *d != "NULL") col.default_sql = *d;
+            col.auto_increment = c[5].as_text() &&
+                                 c[5].as_text()->find("auto_increment") != std::string::npos;
+            t->columns.push_back(std::move(col));
+        }
+
+        auto idx = query(
+            "SELECT TABLE_NAME, INDEX_NAME, NON_UNIQUE, COLUMN_NAME, SEQ_IN_INDEX "
+            "FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() "
+            "ORDER BY BINARY TABLE_NAME, BINARY INDEX_NAME, SEQ_IN_INDEX", {});
+        if (!idx) return std::unexpected(idx.error());
+        for (auto& i : idx->rows) {
+            Table* t = find(i[0]);
+            if (!t || t->kind != Table::Kind::Table) continue;
+            const std::string name = *i[1].as_text();
+            if (t->indexes.empty() || t->indexes.back().name != name) {
+                Index ix;
+                ix.name = name;
+                ix.unique = i[2].as_int().value_or(1) == 0;
+                ix.primary = name == "PRIMARY";
+                t->indexes.push_back(std::move(ix));
+            }
+            auto& ix = t->indexes.back();
+            ix.columns.push_back(i[3].as_text() ? *i[3].as_text() : "<expr>");
+            if (ix.primary)
+                if (auto* col = const_cast<Column*>(t->column(ix.columns.back())))
+                    col->pk_position = static_cast<int>(ix.columns.size());
+        }
+
+        auto fks = query(
+            "SELECT k.TABLE_NAME, k.CONSTRAINT_NAME, k.COLUMN_NAME, k.REFERENCED_TABLE_NAME, "
+            "       k.REFERENCED_COLUMN_NAME, r.UPDATE_RULE, r.DELETE_RULE "
+            "FROM information_schema.KEY_COLUMN_USAGE k "
+            "JOIN information_schema.REFERENTIAL_CONSTRAINTS r "
+            "  ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA "
+            " AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME AND r.TABLE_NAME = k.TABLE_NAME "
+            "WHERE k.TABLE_SCHEMA = DATABASE() "
+            "  AND k.REFERENCED_TABLE_NAME IS NOT NULL "
+            "ORDER BY BINARY k.TABLE_NAME, k.CONSTRAINT_NAME, k.ORDINAL_POSITION", {});
+        if (!fks) return std::unexpected(fks.error());
+        for (auto& f : fks->rows) {
+            Table* t = find(f[0]);
+            if (!t || t->kind != Table::Kind::Table) continue;
+            const std::string name = *f[1].as_text();
+            if (t->foreign_keys.empty() || t->foreign_keys.back().name != name) {
+                ForeignKey fk;
+                fk.name = name;
+                fk.ref_table = *f[3].as_text();
+                fk.on_update = *f[5].as_text();
+                fk.on_delete = *f[6].as_text();
+                t->foreign_keys.push_back(std::move(fk));
+            }
+            t->foreign_keys.back().columns.push_back(*f[2].as_text());
+            t->foreign_keys.back().ref_columns.push_back(*f[4].as_text());
         }
         return s;
     }
