@@ -65,7 +65,7 @@ void Shell::build_connect_page() {  // connect: the Connect area
     // Hero: emblem + title.
     auto hero = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 16);
     auto emblem = Gtk::make_managed<Gtk::Image>();
-    emblem->set_from_icon_name("acorn-logo-symbolic");
+    emblem->set_from_icon_name("acorn-badge");
     emblem->set_pixel_size(56);
     emblem->add_css_class("acorn-hero-icon");
     auto titles = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::VERTICAL, 2);

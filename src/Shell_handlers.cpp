@@ -35,7 +35,11 @@ void Shell::on_about() {  // handler: open the About window (dialog-lifetime exe
     // Lazily build once, then re-present. Hide-on-close singleton (CANON:
     // "Lifetime shape is design") -- the X hides it, so one instance lives for
     // the session and its named children never re-register.
-    if (!m_about) m_about = std::make_unique<AboutWindow>(*this);
+    if (!m_about) {
+        std::vector<std::string> names;
+        for (auto* e : m_engines) names.push_back(e->name());
+        m_about = std::make_unique<AboutWindow>(*this, names);
+    }
     m_about->present();
 }
 

@@ -18,11 +18,9 @@ void Shell::build_shell() {  // zone: window + sidebar + stack
 
     auto header = Gtk::make_managed<Gtk::HeaderBar>();
 
-    // Brand logo at the start: a frameless button whose icon is a symbolic
-    // resource resolved from the compiled-in bundle (App registers it), so this
-    // one button exercises the resource pipeline. Click opens the About window
-    // (the dialog-lifetime exemplar).
-    m_logo_button.set_icon_name("acorn-logo-symbolic");
+    // Brand logo at the start: a frameless button showing the full-colour
+    // badge from the compiled-in bundle (App registers it). Click opens About.
+    m_logo_button.set_icon_name("acorn-badge");
     m_logo_button.set_has_frame(false);
     m_logo_button.add_css_class("acorn-logo");
     m_logo_button.set_tooltip_text("About Acorn");
