@@ -150,7 +150,7 @@ void Shell::build_connect_page() {  // connect: the Connect area
     };
     add("Host", m_host, "localhost");
     add("Port", m_port, "default");
-    add("Database", m_database, "name");
+    add("Database", m_database, "a name -- or a new one, then New Database");
     add("User", m_user, "user name");
     add("Password", m_password, "from the keyring, if remembered");
     m_password.set_visibility(false);
@@ -188,6 +188,17 @@ void Shell::build_connect_page() {  // connect: the Connect area
     m_status.set_wrap(true);
     m_status.add_css_class("acorn-status");
     panel->append(m_status);
+
+    // A server database that isn't there: offer to make it, right here.
+    m_create_empty.set_label("Create It Empty");
+    m_create_empty.add_css_class("acorn-primary");
+    m_create_empty.signal_clicked().connect([this] { m_create_offer.set_visible(false); new_server_database(false); });
+    m_create_book.set_label("Create It as an Address Book");
+    m_create_book.signal_clicked().connect([this] { m_create_offer.set_visible(false); new_server_database(true); });
+    m_create_offer.append(m_create_empty);
+    m_create_offer.append(m_create_book);
+    m_create_offer.set_visible(false);
+    panel->append(m_create_offer);
 
     // Recent connections, beside the form (s004b). A click connects again;
     // the x forgets it (and its stored password).
@@ -254,6 +265,7 @@ void Shell::on_engine_changed() {  // connect: file vs server rows
     m_file_rows.set_visible(!server);
     m_server_rows.set_visible(server);
     m_new_server_db.set_visible(server);
+    m_create_offer.set_visible(false);
     if (e && server)
         m_port.set_placeholder_text(e->dialect() == db::Dialect::MariaDB ? "3306" : "5432");
 }
@@ -311,6 +323,7 @@ void Shell::new_server_database(bool starter) {  // connect: make the named data
     const std::string name = m_database.get_text();
     if (auto why = db::check_database_name(e->dialect(), name); !why.empty()) { set_status(why + ".", "error"); return; }
     if (m_worker.joinable()) return;
+    m_create_offer.set_visible(false);
     m_pending_create = name;
     m_pending_starter = starter;   // filled once it is open read-write
     on_connect();
@@ -370,6 +383,7 @@ void Shell::fill_form(const core::SavedConnection& c) {  // connect: a recent ->
 
 void Shell::on_connect() {  // connect: read the form -> keyring -> start
     if (m_worker.joinable()) return;                 // one at a time
+    if (m_pending_create.empty()) m_create_offer.set_visible(false);
     const auto i = m_engine_pick.get_selected();
     if (i >= m_engines.size()) return;
     db::Engine* e = m_engines[i];
@@ -383,7 +397,8 @@ void Shell::on_connect() {  // connect: read the form -> keyring -> start
         p.database = m_database.get_text();
         p.user = m_user.get_text();
         p.password = m_password.get_text();
-        m_password.set_text("");                     // never left in the form
+        // A typed password stays in its box while Acorn is open, so a retry
+        // or a Create needs no retyping; it goes to the keyring, never a file.
         saved.host = p.host;
         saved.port = p.port;
         saved.database = p.database;
@@ -443,6 +458,7 @@ void Shell::start_connect(db::Engine* e, db::ConnectParams p) {  // connect: ope
                     m_result_conn.reset();
                     m_result_error = "the database wasn't made: " + made.error().message;
                     m_result_writable = false;
+                    m_result_missing = false;
                 }
                 std::fill(p.password.begin(), p.password.end(), '\0');
                 m_connect_done.emit();
@@ -461,6 +477,7 @@ void Shell::start_connect(db::Engine* e, db::ConnectParams p) {  // connect: ope
         }
         std::fill(p.password.begin(), p.password.end(), '\0');
         p.password.clear();
+        const bool missing = !c && e->caps().needs_server && c.error().code == db::Error::Code::NotFound;
         if (c) {
             if (auto s = (*c)->introspect()) {
                 conn = std::move(*c);
@@ -477,6 +494,7 @@ void Shell::start_connect(db::Engine* e, db::ConnectParams p) {  // connect: ope
             m_result_schema = std::move(schema);
             m_result_error = std::move(error);
             m_result_writable = writable;
+            m_result_missing = missing;
         }
         m_connect_done.emit();
     });
@@ -487,17 +505,26 @@ void Shell::on_connect_done() {  // connect: back on the UI thread
     m_connect.set_sensitive(true);
     std::unique_ptr<db::Connection> conn;
     std::string error;
-    bool writable = false;
+    bool writable = false, missing = false;
     {
         std::lock_guard lk(m_result_mx);
         conn = std::move(m_result_conn);
         error = std::move(m_result_error);
         writable = m_result_writable;
+        missing = m_result_missing;
         if (conn) m_schema = std::move(m_result_schema);
     }
     const std::string typed = std::exchange(m_pending_password, std::string{});
     const bool starter = std::exchange(m_pending_starter, false);   // s009b
     const bool sample = std::exchange(m_pending_sample, false);     // s010f
+    if (!conn && missing) {   // the server is there, the database isn't: offer to make it
+        set_status("There is no database " + m_pending.database + " on " +
+                   (m_pending.host.empty() ? std::string("this server") : m_pending.host) +
+                   " yet. Create it? Acorn can then change it, every step undoable.", "");
+        m_create_offer.set_visible(true);
+        if (auto lg = log::get(log::Area::App)) lg->info("connect: no database {} -- offered to create it", m_pending.database);
+        return;
+    }
     if (!conn) {
         set_status("Could not connect: " + error +
                    (m_pending_from_keyring ? " (The stored password may be out of date -- type it again.)" : ""),

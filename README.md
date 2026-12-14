@@ -49,7 +49,8 @@ PostgreSQL), and values are always bound, never spliced into the SQL.
 
 ### Passwords
 
-A server password is used for the connect and then dropped. With
+A typed server password stays in its box while Acorn is open (so a retry
+needs no retyping) and is never written to a file. With
 "Remember the password in the GNOME keyring" ticked, it is stored in the
 Secret Service under `io.github.scott8420.Acorn.Connection` -- visible and
 deletable in Seahorse ("Passwords and Keys"). The recent-connections list

@@ -390,6 +390,8 @@ private:
     widgets::Button                 m_browse;
     widgets::Button                 m_new_file;      // s005a
     widgets::MenuButton             m_new_server_db; // a new database on the server, named in the Database box
+    widgets::Box                    m_create_offer;  // shown when the named server database isn't there: make it?
+    widgets::Button                 m_create_empty, m_create_book;
     widgets::Button                 m_connect;
     widgets::Label                  m_status;
     widgets::ListBox                m_tables;
@@ -420,6 +422,7 @@ private:
     db::Schema                      m_result_schema;
     std::string                     m_result_error;
     bool                            m_result_writable = false;
+    bool                            m_result_missing = false;   // the server has no database by that name
     db::Engine*                     m_pending_engine = nullptr;
     // What the connect in flight was asked for: on success it becomes a
     // recent, and (server, Remember ticked, password typed) the typed password
