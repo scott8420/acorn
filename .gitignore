@@ -1,4 +1,5 @@
 /build/
+/build-release/
 /docs/
 /fixes/
 compile_commands.json

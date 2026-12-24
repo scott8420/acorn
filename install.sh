@@ -2,6 +2,7 @@
 # Acorn install.
 #
 #   ./install.sh                 install to ~/.local (no sudo)
+#   ./install.sh --release   build an optimised copy in build-release/, install that
 #   ./install.sh --system        install to /usr/local (sudo)
 #   ./install.sh --prefix DIR    install to DIR
 #   ./install.sh --build         run ./build.sh first
@@ -11,6 +12,16 @@
 # uninstall.sh removes exactly. sudo is used only if the prefix isn't writable.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
+
+# --release (see above) may go anywhere on the line: note it, drop it from the
+# options the rest of this script reads.
+RELEASE=0
+BUILD_TREE=build
+rel_args=()
+for a in "$@"; do
+    if [ "$a" = --release ]; then RELEASE=1; BUILD_TREE=build-release; else rel_args+=("$a"); fi
+done
+set -- ${rel_args[@]+"${rel_args[@]}"}
 
 APP=acorn
 APP_ID=io.github.scott8420.Acorn
@@ -22,16 +33,22 @@ while [[ $# -gt 0 ]]; do
         --system) PREFIX=/usr/local ;;
         --prefix) shift; PREFIX="${1:?--prefix needs a directory}" ;;
         --build)  DO_BUILD=1 ;;
-        -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
         *) echo "install.sh: unknown option: $1" >&2; exit 2 ;;
     esac
     shift
 done
 
-[[ $DO_BUILD -eq 1 ]] && ./build.sh
+if [ "$RELEASE" = 1 ]; then
+    [ "${SKIP_DEPS:-0}" = 1 ] || ./build.sh --deps
+    cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release
+    cmake --build build-release --target acorn -j"$(nproc)"
+else
+    [[ $DO_BUILD -eq 1 ]] && ./build.sh
+fi
 
-if [[ ! -x build/$APP ]]; then
-    echo "install.sh: build/$APP not found -- run ./build.sh (or pass --build)" >&2
+if [[ ! -x $BUILD_TREE/$APP ]]; then
+    echo "install.sh: $BUILD_TREE/$APP not found -- run ./build.sh (or pass --build)" >&2
     exit 1
 fi
 
@@ -57,7 +74,7 @@ tmp_desktop="$(mktemp)"
 trap 'rm -f "$tmp_desktop"' EXIT
 sed "s|@BINDIR@|$BINDIR|g" "data/$APP_ID.desktop.in" > "$tmp_desktop"
 
-put "build/$APP"                                       "$BINDIR/$APP"                                         755
+put "$BUILD_TREE/$APP"                                       "$BINDIR/$APP"                                         755
 put "$tmp_desktop"                                     "$APPDIR/$APP_ID.desktop"                              644
 put "data/$APP_ID.svg"                                 "$ICONDIR/scalable/apps/$APP_ID.svg"                   644
 put "resources/icons/scalable/apps/$APP-logo-symbolic.svg" "$ICONDIR/symbolic/apps/$APP_ID-symbolic.svg"      644
@@ -65,9 +82,9 @@ put "resources/icons/scalable/apps/$APP-logo-symbolic.svg" "$ICONDIR/symbolic/ap
 # Engine plugins (s002): whatever engines this build produced. The app finds
 # them at <bin>/../lib/acorn/engines; a missing engine just isn't listed.
 shopt -s nullglob
-engines=(build/engines/acorn-engine-*.so)
+engines=($BUILD_TREE/engines/acorn-engine-*.so)
 shopt -u nullglob
-[[ ${#engines[@]} -eq 0 ]] && echo "  note: no engine plugins in build/engines -- Acorn will list no engines"
+[[ ${#engines[@]} -eq 0 ]] && echo "  note: no engine plugins in $BUILD_TREE/engines -- Acorn will list no engines"
 for so in "${engines[@]}"; do
     put "$so" "$ENGINEDIR/$(basename "$so")" 755
 done
