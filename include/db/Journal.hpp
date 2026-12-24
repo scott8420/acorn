@@ -192,6 +192,9 @@ struct AccountDef {
     // never shown, logged or previewed (the SQL says '********').
     bool        locked = false;
     std::string secret;
+    // MySQL (not MariaDB) keeps the hash as bytes: there `secret` is
+    // "plugin\n0x<hex>" and it is put back with IDENTIFIED WITH ... AS.
+    bool        mysql = false;
     bool operator==(const AccountDef&) const = default;
 };
 
@@ -347,6 +350,8 @@ public:
     bool is_own_account(const std::string& name, const std::string& host) const;
     // The database the account statements name (MariaDB's `db`.*).
     std::string database_name() const;
+    // Dialect::MariaDB covers MySQL too; true when the server is MySQL.
+    bool is_mysql() const;
     // s017a: a script, by table and name -- "script:<bytes in table>:<table>/<name>".
     static Id script_id(const std::string& table, const std::string& name);
     static bool parse_script_id(const Id& id, std::string& table, std::string& name);
@@ -433,6 +438,7 @@ private:
     mutable std::optional<Schema> m_schema;   // this step's view; forgotten at each step
     std::vector<Id>       m_made;
     mutable std::optional<Error> m_error;
+    mutable std::optional<bool>  m_mysql;     // is_mysql(), asked once
     std::function<bool()> m_door;
     std::function<bool()> m_settle;
     std::vector<Id>       m_allowed;

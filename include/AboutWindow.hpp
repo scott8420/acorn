@@ -1,4 +1,6 @@
 #pragma once
+#include <string>
+#include <vector>
 #include <gtkmm/window.h>
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -29,7 +31,8 @@ namespace acorn {
 
 class AboutWindow : public Gtk::Window {
 public:
-    explicit AboutWindow(Gtk::Window& parent);
+    // `engines`: the database engines this copy found (Connect's list).
+    AboutWindow(Gtk::Window& parent, const std::vector<std::string>& engines);
     ~AboutWindow() override;
 };
 

@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 
 namespace acorn::db::postgres {
 namespace {
@@ -239,94 +240,111 @@ public:
             }
         };
 
+        // Four queries for the whole schema (tables, columns, indexes, links),
+        // not three per table: the catalogs are read often, and on a small
+        // machine each round trip counts.
         Schema s;
-        auto objs = query(
-            "SELECT c.oid::int8, c.relname::text, c.relkind::text FROM pg_class c "
+        const char* kMine =
             "JOIN pg_namespace n ON n.oid = c.relnamespace "
             "WHERE n.nspname = current_schema() AND c.relkind IN ('r','p','v','m') "
+            "AND c.relname <> 'acorn_stamp' ";   // Acorn's own mark (NewFile.hpp)
+        auto objs = query(
+            std::string("SELECT c.oid::int8, c.relname::text, c.relkind::text FROM pg_class c ") + kMine +
             "ORDER BY c.relkind IN ('v','m'), c.relname::text COLLATE \"C\"", {});
         if (!objs) return std::unexpected(objs.error());
+        if (objs->rows.empty()) return s;
+        std::map<std::int64_t, std::size_t> at;   // oid -> its place in s.tables
         for (auto& o : objs->rows) {
-            const Value oid = o[0];
             Table t;
             t.name = *o[1].as_text();
             const std::string kind = *o[2].as_text();
             t.kind = (kind == "v" || kind == "m") ? Table::Kind::View : Table::Kind::Table;
-
-            auto cols = query(
-                "SELECT a.attname::text, format_type(a.atttypid, a.atttypmod), a.attnotnull, "
-                "       pg_get_expr(d.adbin, d.adrelid), a.attidentity::text "
-                "FROM pg_attribute a LEFT JOIN pg_attrdef d "
-                "  ON d.adrelid = a.attrelid AND d.adnum = a.attnum "
-                "WHERE a.attrelid = ?::int8::oid AND a.attnum > 0 AND NOT a.attisdropped "
-                "ORDER BY a.attnum", {oid});
-            if (!cols) return std::unexpected(cols.error());
-            for (auto& c : cols->rows) {
-                Column col;
-                col.name = *c[0].as_text();
-                col.decl_type = *c[1].as_text();
-                col.type = map_type(Dialect::PostgreSQL, col.decl_type);
-                col.nullable = c[2].as_int().value_or(0) == 0;
-                if (auto d = c[3].as_text()) col.default_sql = *d;
-                const std::string ident = c[4].as_text() ? *c[4].as_text() : "";
-                col.auto_increment = !ident.empty() ||
-                    (col.default_sql && col.default_sql->rfind("nextval(", 0) == 0);
-                t.columns.push_back(std::move(col));
-            }
-
-            if (t.kind == Table::Kind::Table) {
-                auto idx = query(
-                    "SELECT ic.relname::text, i.indisunique, i.indisprimary, i.indpred IS NOT NULL, "
-                    "       a.attname::text "
-                    "FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid "
-                    "CROSS JOIN LATERAL unnest(i.indkey::int2[]) WITH ORDINALITY AS u(attnum, ord) "
-                    "LEFT JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = u.attnum "
-                    "WHERE i.indrelid = ?::int8::oid AND u.ord <= i.indnkeyatts "
-                    "ORDER BY ic.relname::text COLLATE \"C\", u.ord", {oid});
-                if (!idx) return std::unexpected(idx.error());
-                for (auto& i : idx->rows) {
-                    const std::string name = *i[0].as_text();
-                    if (t.indexes.empty() || t.indexes.back().name != name) {
-                        Index ix;
-                        ix.name = name;
-                        ix.unique = i[1].as_int().value_or(0) != 0;
-                        ix.primary = i[2].as_int().value_or(0) != 0;
-                        ix.partial = i[3].as_int().value_or(0) != 0;
-                        t.indexes.push_back(std::move(ix));
-                    }
-                    auto& ix = t.indexes.back();
-                    ix.columns.push_back(i[4].as_text() ? *i[4].as_text() : "<expr>");
-                    if (ix.primary)
-                        for (auto& col : t.columns)
-                            if (col.name == ix.columns.back())
-                                col.pk_position = static_cast<int>(ix.columns.size());
-                }
-
-                auto fks = query(
-                    "SELECT con.conname::text, fc.relname::text, con.confupdtype::text, "
-                    "       con.confdeltype::text, a.attname::text, fa.attname::text "
-                    "FROM pg_constraint con JOIN pg_class fc ON fc.oid = con.confrelid "
-                    "CROSS JOIN LATERAL unnest(con.conkey, con.confkey) WITH ORDINALITY AS u(k, fk, ord) "
-                    "JOIN pg_attribute a  ON a.attrelid = con.conrelid  AND a.attnum = u.k "
-                    "JOIN pg_attribute fa ON fa.attrelid = con.confrelid AND fa.attnum = u.fk "
-                    "WHERE con.conrelid = ?::int8::oid AND con.contype = 'f' "
-                    "ORDER BY con.conname, u.ord", {oid});
-                if (!fks) return std::unexpected(fks.error());
-                for (auto& f : fks->rows) {
-                    const std::string name = *f[0].as_text();
-                    if (t.foreign_keys.empty() || t.foreign_keys.back().name != name) {
-                        ForeignKey fk;
-                        fk.name = name;
-                        fk.ref_table = *f[1].as_text();
-                        fk.on_update = action(*f[2].as_text());
-                        fk.on_delete = action(*f[3].as_text());
-                        t.foreign_keys.push_back(std::move(fk));
-                    }
-                    t.foreign_keys.back().columns.push_back(*f[4].as_text());
-                    t.foreign_keys.back().ref_columns.push_back(*f[5].as_text());
-                }
-            }
+            at[o[0].as_int().value_or(0)] = s.tables.size();
             s.tables.push_back(std::move(t));
+        }
+        auto find = [&](const Value& v) -> Table* {
+            auto it = at.find(v.as_int().value_or(-1));
+            return it == at.end() ? nullptr : &s.tables[it->second];
+        };
+
+        auto cols = query(
+            std::string("SELECT c.oid::int8, a.attname::text, format_type(a.atttypid, a.atttypmod), a.attnotnull, "
+            "       pg_get_expr(d.adbin, d.adrelid), a.attidentity::text "
+            "FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid "
+            "LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum ") + kMine +
+            "AND a.attnum > 0 AND NOT a.attisdropped "
+            "ORDER BY c.oid, a.attnum", {});
+        if (!cols) return std::unexpected(cols.error());
+        for (auto& c : cols->rows) {
+            Table* t = find(c[0]);
+            if (!t) continue;
+            Column col;
+            col.name = *c[1].as_text();
+            col.decl_type = *c[2].as_text();
+            col.type = map_type(Dialect::PostgreSQL, col.decl_type);
+            col.nullable = c[3].as_int().value_or(0) == 0;
+            if (auto d = c[4].as_text()) col.default_sql = *d;
+            const std::string ident = c[5].as_text() ? *c[5].as_text() : "";
+            col.auto_increment = !ident.empty() ||
+                (col.default_sql && col.default_sql->rfind("nextval(", 0) == 0);
+            t->columns.push_back(std::move(col));
+        }
+
+        auto idx = query(
+            std::string("SELECT c.oid::int8, ic.relname::text, i.indisunique, i.indisprimary, i.indpred IS NOT NULL, "
+            "       a.attname::text "
+            "FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid "
+            "JOIN pg_class c ON c.oid = i.indrelid "
+            "CROSS JOIN LATERAL unnest(i.indkey::int2[]) WITH ORDINALITY AS u(attnum, ord) "
+            "LEFT JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = u.attnum ") + kMine +
+            "AND u.ord <= i.indnkeyatts "
+            "ORDER BY c.oid, ic.relname::text COLLATE \"C\", u.ord", {});
+        if (!idx) return std::unexpected(idx.error());
+        for (auto& i : idx->rows) {
+            Table* t = find(i[0]);
+            if (!t || t->kind != Table::Kind::Table) continue;
+            const std::string name = *i[1].as_text();
+            if (t->indexes.empty() || t->indexes.back().name != name) {
+                Index ix;
+                ix.name = name;
+                ix.unique = i[2].as_int().value_or(0) != 0;
+                ix.primary = i[3].as_int().value_or(0) != 0;
+                ix.partial = i[4].as_int().value_or(0) != 0;
+                t->indexes.push_back(std::move(ix));
+            }
+            auto& ix = t->indexes.back();
+            ix.columns.push_back(i[5].as_text() ? *i[5].as_text() : "<expr>");
+            if (ix.primary)
+                for (auto& col : t->columns)
+                    if (col.name == ix.columns.back())
+                        col.pk_position = static_cast<int>(ix.columns.size());
+        }
+
+        auto fks = query(
+            std::string("SELECT c.oid::int8, con.conname::text, fc.relname::text, con.confupdtype::text, "
+            "       con.confdeltype::text, a.attname::text, fa.attname::text "
+            "FROM pg_constraint con JOIN pg_class fc ON fc.oid = con.confrelid "
+            "JOIN pg_class c ON c.oid = con.conrelid "
+            "CROSS JOIN LATERAL unnest(con.conkey, con.confkey) WITH ORDINALITY AS u(k, fk, ord) "
+            "JOIN pg_attribute a  ON a.attrelid = con.conrelid  AND a.attnum = u.k "
+            "JOIN pg_attribute fa ON fa.attrelid = con.confrelid AND fa.attnum = u.fk ") + kMine +
+            "AND con.contype = 'f' "
+            "ORDER BY c.oid, con.conname, u.ord", {});
+        if (!fks) return std::unexpected(fks.error());
+        for (auto& f : fks->rows) {
+            Table* t = find(f[0]);
+            if (!t || t->kind != Table::Kind::Table) continue;
+            const std::string name = *f[1].as_text();
+            if (t->foreign_keys.empty() || t->foreign_keys.back().name != name) {
+                ForeignKey fk;
+                fk.name = name;
+                fk.ref_table = *f[2].as_text();
+                fk.on_update = action(*f[3].as_text());
+                fk.on_delete = action(*f[4].as_text());
+                t->foreign_keys.push_back(std::move(fk));
+            }
+            t->foreign_keys.back().columns.push_back(*f[5].as_text());
+            t->foreign_keys.back().ref_columns.push_back(*f[6].as_text());
         }
         return s;
     }

@@ -65,7 +65,7 @@ void Shell::build_connect_page() {  // connect: the Connect area
     // Hero: emblem + title.
     auto hero = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 16);
     auto emblem = Gtk::make_managed<Gtk::Image>();
-    emblem->set_from_icon_name("acorn-logo-symbolic");
+    emblem->set_from_icon_name("acorn-badge");
     emblem->set_pixel_size(56);
     emblem->add_css_class("acorn-hero-icon");
     auto titles = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::VERTICAL, 2);
@@ -73,7 +73,7 @@ void Shell::build_connect_page() {  // connect: the Connect area
     title->set_xalign(0.0f);
     title->add_css_class("acorn-hero-title");
     auto sub = Gtk::make_managed<Gtk::Label>(
-        "Open a database to look around. Acorn only reads it -- except a file Acorn made itself, "
+        "Open a database to look around. Acorn only reads it -- except one Acorn made itself, "
         "where every change goes through the journal and can be undone.");
     sub->set_xalign(0.0f);
     sub->set_wrap(true);
@@ -150,7 +150,7 @@ void Shell::build_connect_page() {  // connect: the Connect area
     };
     add("Host", m_host, "localhost");
     add("Port", m_port, "default");
-    add("Database", m_database, "name");
+    add("Database", m_database, "leave empty to list them; a new name, then New Database");
     add("User", m_user, "user name");
     add("Password", m_password, "from the keyring, if remembered");
     m_password.set_visibility(false);
@@ -170,12 +170,35 @@ void Shell::build_connect_page() {  // connect: the Connect area
     badge->set_valign(Gtk::Align::CENTER);
     actions->append(m_connect);
     actions->append(*badge);
+    {   // Server engines: New Database ▾ -- makes the database named in the Database box.
+        auto nm = Gio::Menu::create();
+        nm->append("Empty", "win.new-server-db");
+        nm->append("Address Book", "win.new-server-address-book");
+        m_new_server_db.set_label("New Database");
+        m_new_server_db.set_menu_model(nm);
+        m_new_server_db.set_tooltip_text("Make a new database on this server, named as in the Database box. "
+                                         "Acorn never touches a database that is already there.");
+        m_new_server_db.set_hexpand(true);
+        m_new_server_db.set_halign(Gtk::Align::END);
+        actions->append(m_new_server_db);
+    }
     panel->append(*actions);
 
     m_status.set_xalign(0.0f);
     m_status.set_wrap(true);
     m_status.add_css_class("acorn-status");
     panel->append(m_status);
+
+    // A server database that isn't there: offer to make it, right here.
+    m_create_empty.set_label("Create It Empty");
+    m_create_empty.add_css_class("acorn-primary");
+    m_create_empty.signal_clicked().connect([this] { m_create_offer.set_visible(false); new_server_database(false); });
+    m_create_book.set_label("Create It as an Address Book");
+    m_create_book.signal_clicked().connect([this] { m_create_offer.set_visible(false); new_server_database(true); });
+    m_create_offer.append(m_create_empty);
+    m_create_offer.append(m_create_book);
+    m_create_offer.set_visible(false);
+    panel->append(m_create_offer);
 
     // Recent connections, beside the form (s004b). A click connects again;
     // the x forgets it (and its stored password).
@@ -215,6 +238,13 @@ void Shell::build_connect_page() {  // connect: the Connect area
     m_tables.set_activate_on_single_click(true);
     m_tables.signal_row_activated().connect([this](Gtk::ListBoxRow* row) {   // s004c
         const int i = row ? row->get_index() : -1;
+        if (!m_db_list.empty()) {   // the server's databases: pick one, open it
+            if (i >= 0 && static_cast<std::size_t>(i) < m_db_list.size()) {
+                m_database.set_text(m_db_list[i].name);
+                on_connect();
+            }
+            return;
+        }
         if (i >= 0 && static_cast<std::size_t>(i) < m_schema.tables.size())
             open_table(m_schema.tables[i].name);
     });
@@ -241,8 +271,15 @@ void Shell::on_engine_changed() {  // connect: file vs server rows
     const bool server = e && e->caps().needs_server;
     m_file_rows.set_visible(!server);
     m_server_rows.set_visible(server);
+    const bool makes = server && db::can_make_databases(e->dialect());
+    m_new_server_db.set_visible(makes);
+    m_database.set_placeholder_text(makes ? "leave empty to list them; a new name, then New Database"
+                                          : "leave empty to list them");
+    m_create_offer.set_visible(false);
     if (e && server)
-        m_port.set_placeholder_text(e->dialect() == db::Dialect::MariaDB ? "3306" : "5432");
+        m_port.set_placeholder_text(e->dialect() == db::Dialect::MariaDB     ? "3306"
+                                    : e->dialect() == db::Dialect::SQLServer ? "1433"
+                                                                             : "5432");
 }
 
 void Shell::on_new_file() { new_file_dialog(false); }            // connect: Ctrl+N -- an empty file
@@ -252,9 +289,7 @@ void Shell::new_file_dialog(bool starter) {  // connect: make an SQLite file, op
     // s005a. db::new_file is the one place Acorn creates a database, and it
     // refuses ANY existing path -- even if the save dialog's own "Replace?"
     // was answered yes. Nothing existing is ever overwritten.
-    db::Engine* e = nullptr;
-    for (std::size_t i = 0; i < m_engines.size(); ++i)
-        if (!m_engines[i]->caps().needs_server) { e = m_engines[i]; m_engine_pick.set_selected(i); break; }
+    db::Engine* e = pick_sqlite();
     m_stack.set_visible_child("connect");
     if (!e) { set_status("No file engine (SQLite) is installed.", "error"); return; }
 
@@ -287,17 +322,42 @@ void Shell::new_file_dialog(bool starter) {  // connect: make an SQLite file, op
     });
 }
 
-void Shell::on_browse_file() {  // connect: pick an SQLite file
+void Shell::new_server_database(bool starter) {  // connect: make the named database on the server, open it
+    // db::new_server_database refuses a name that is taken, so like New
+    // Database File it never touches anything already there. It runs on the
+    // connect worker (a server can be slow); the password comes the usual way.
+    const auto i = m_engine_pick.get_selected();
+    db::Engine* e = i < m_engines.size() ? m_engines[i] : nullptr;
+    m_stack.set_visible_child("connect");
+    if (!e || !e->caps().needs_server) { set_status("Pick a server engine first (MySQL / MariaDB or PostgreSQL).", "error"); return; }
+    if (!db::can_make_databases(e->dialect())) { set_status("Acorn reads " + e->name() + " databases but can't make one yet.", "error"); return; }
+    const std::string name = m_database.get_text();
+    if (auto why = db::check_database_name(e->dialect(), name); !why.empty()) { set_status(why + ".", "error"); return; }
+    if (m_worker.joinable()) return;
+    m_create_offer.set_visible(false);
+    m_pending_create = name;
+    m_pending_starter = starter;   // filled once it is open read-write
+    on_connect();
+}
+
+void Shell::on_browse_file() {  // connect: pick a database file (SQLite, DuckDB)
     auto dialog = Gtk::FileDialog::create();
     dialog->set_title("Open a database");
     auto filters = Gio::ListStore<Gtk::FileFilter>::create();
+    auto any = Gtk::FileFilter::create();
+    any->set_name("Database files");
     auto lite = Gtk::FileFilter::create();
     lite->set_name("SQLite databases");
-    for (auto p : {"*.sqlite", "*.sqlite3", "*.db", "*.db3"}) lite->add_pattern(p);
+    for (auto p : {"*.sqlite", "*.sqlite3", "*.db", "*.db3"}) { lite->add_pattern(p); any->add_pattern(p); }
+    auto duck = Gtk::FileFilter::create();
+    duck->set_name("DuckDB databases");
+    for (auto p : {"*.duckdb", "*.ddb"}) { duck->add_pattern(p); any->add_pattern(p); }
     auto all = Gtk::FileFilter::create();
     all->set_name("All files");
     all->add_pattern("*");
+    filters->append(any);
     filters->append(lite);
+    if (engine_by_id("duckdb")) filters->append(duck);
     filters->append(all);
     dialog->set_filters(filters);
     dialog->open(*this, [this, dialog](const Glib::RefPtr<Gio::AsyncResult>& res) {
@@ -312,11 +372,37 @@ void Shell::on_browse_file() {  // connect: pick an SQLite file
     });
 }
 
-void Shell::on_open_file() {  // connect: Ctrl+O -- SQLite + the file dialog
-    for (std::size_t i = 0; i < m_engines.size(); ++i)
-        if (!m_engines[i]->caps().needs_server) { m_engine_pick.set_selected(i); break; }
+void Shell::on_open_file() {  // connect: Ctrl+O -- the file dialog; the file's ending picks its engine
+    if (auto* cur = current_engine(); !cur || cur->caps().needs_server) pick_sqlite();
     m_stack.set_visible_child("connect");
     on_browse_file();
+}
+
+db::Engine* Shell::current_engine() const {  // connect
+    const auto i = m_engine_pick.get_selected();
+    return i < m_engines.size() ? m_engines[i] : nullptr;
+}
+
+// SQLite by its dialect, not "the first file engine": DuckDB is a file engine
+// too, and sorts first.
+db::Engine* Shell::pick_sqlite() {  // connect
+    for (std::size_t i = 0; i < m_engines.size(); ++i)
+        if (m_engines[i]->dialect() == db::Dialect::SQLite) { m_engine_pick.set_selected(i); return m_engines[i]; }
+    return nullptr;
+}
+
+// A file's ending picks its engine: .duckdb / .ddb -> DuckDB, .sqlite & co ->
+// SQLite. Only between file engines; a server pick is left alone.
+void Shell::pick_file_engine_by_ending() {  // connect
+    auto* cur = current_engine();
+    if (!cur || cur->caps().needs_server) return;
+    const auto ext = std::filesystem::path(m_path.get_text().raw()).extension().string();
+    const bool duck = ext == ".duckdb" || ext == ".ddb";
+    const bool lite = ext == ".sqlite" || ext == ".sqlite3" || ext == ".db" || ext == ".db3";
+    if (lite && cur->dialect() != db::Dialect::SQLite) pick_sqlite();
+    if (duck && cur->dialect() != db::Dialect::DuckDB)
+        for (std::size_t i = 0; i < m_engines.size(); ++i)
+            if (m_engines[i]->dialect() == db::Dialect::DuckDB) { m_engine_pick.set_selected(i); break; }
 }
 
 db::Engine* Shell::engine_by_id(const std::string& id) const {  // connect
@@ -341,6 +427,8 @@ void Shell::fill_form(const core::SavedConnection& c) {  // connect: a recent ->
 
 void Shell::on_connect() {  // connect: read the form -> keyring -> start
     if (m_worker.joinable()) return;                 // one at a time
+    if (m_pending_create.empty()) m_create_offer.set_visible(false);
+    pick_file_engine_by_ending();
     const auto i = m_engine_pick.get_selected();
     if (i >= m_engines.size()) return;
     db::Engine* e = m_engines[i];
@@ -354,7 +442,8 @@ void Shell::on_connect() {  // connect: read the form -> keyring -> start
         p.database = m_database.get_text();
         p.user = m_user.get_text();
         p.password = m_password.get_text();
-        m_password.set_text("");                     // never left in the form
+        // A typed password stays in its box while Acorn is open, so a retry
+        // or a Create needs no retyping; it goes to the keyring, never a file.
         saved.host = p.host;
         saved.port = p.port;
         saved.database = p.database;
@@ -396,29 +485,58 @@ void Shell::on_connect() {  // connect: read the form -> keyring -> start
 void Shell::start_connect(db::Engine* e, db::ConnectParams p) {  // connect: open + introspect on a worker
     set_status("Connecting to " + m_conn_label + "…", "");
     m_pending_engine = e;
+    std::string create = std::exchange(m_pending_create, std::string{});
+    if (!create.empty()) set_status("Making the database " + create + " on " + m_conn_label + "…", "");
     if (auto lg = log::get(log::Area::App))
         lg->info("connect: {}{}", m_conn_label,
                  m_pending_from_keyring ? " [password from keyring]" : "");
 
-    m_worker = std::thread([this, e, p = std::move(p)]() mutable {
+    m_worker = std::thread([this, e, p = std::move(p), create = std::move(create)]() mutable {
         std::unique_ptr<db::Connection> conn;
         db::Schema schema;
         std::string error;
         bool writable = false;
-        auto c = e->open(p);
-        // s005b: a file Acorn made (stamped 'Acor') reopens read-write. The
-        // stamp is read on the read-only connection first, so nothing else
-        // is ever opened writable.
-        if (c && !e->caps().needs_server && e->dialect() == db::Dialect::SQLite) {
-            auto id = (*c)->query("PRAGMA application_id");
-            if (id && !id->rows.empty() && id->rows[0][0].as_int() == std::int64_t{db::kAcornApplicationId}) {
-                db::ConnectParams w = p;
-                w.read_only = false;
-                if (auto rw = e->open(w)) { c = std::move(rw); writable = true; }
+        if (create.empty() && e->caps().needs_server && p.database.empty()) {   // no name: list the databases
+            auto dbs = db::list_databases(*e, p);
+            std::fill(p.password.begin(), p.password.end(), '\0');
+            {
+                std::lock_guard lk(m_result_mx);
+                m_result_conn.reset();
+                m_result_error = dbs ? std::string{} : dbs.error().message;
+                m_result_writable = false;
+                m_result_missing = false;
+                m_result_dbs = dbs ? std::move(*dbs) : std::vector<db::DatabaseInfo>{};
             }
+            m_connect_done.emit();
+            return;
+        }
+        if (!create.empty()) {   // New Database on a server: make it (stamped) first
+            if (auto made = db::new_server_database(*e, p, create); !made) {
+                {
+                    std::lock_guard lk(m_result_mx);
+                    m_result_conn.reset();
+                    m_result_error = "the database wasn't made: " + made.error().message;
+                    m_result_writable = false;
+                    m_result_missing = false;
+                }
+                std::fill(p.password.begin(), p.password.end(), '\0');
+                m_connect_done.emit();
+                return;
+            }
+        }
+        auto c = e->open(p);
+        // s005b: a database Acorn made (an SQLite file stamped 'Acor', a
+        // server database with the acorn_stamp table) reopens read-write.
+        // The stamp is read on the read-only connection first, so nothing
+        // else is ever opened writable.
+        if (c && db::acorn_made(**c, e->dialect())) {
+            db::ConnectParams w = p;
+            w.read_only = false;
+            if (auto rw = e->open(w)) { c = std::move(rw); writable = true; }
         }
         std::fill(p.password.begin(), p.password.end(), '\0');
         p.password.clear();
+        const bool missing = !c && e->caps().needs_server && c.error().code == db::Error::Code::NotFound;
         if (c) {
             if (auto s = (*c)->introspect()) {
                 conn = std::move(*c);
@@ -435,6 +553,7 @@ void Shell::start_connect(db::Engine* e, db::ConnectParams p) {  // connect: ope
             m_result_schema = std::move(schema);
             m_result_error = std::move(error);
             m_result_writable = writable;
+            m_result_missing = missing;
         }
         m_connect_done.emit();
     });
@@ -445,17 +564,48 @@ void Shell::on_connect_done() {  // connect: back on the UI thread
     m_connect.set_sensitive(true);
     std::unique_ptr<db::Connection> conn;
     std::string error;
-    bool writable = false;
+    bool writable = false, missing = false;
+    std::optional<std::vector<db::DatabaseInfo>> listed;
     {
         std::lock_guard lk(m_result_mx);
         conn = std::move(m_result_conn);
         error = std::move(m_result_error);
         writable = m_result_writable;
+        missing = m_result_missing;
+        listed = std::exchange(m_result_dbs, std::nullopt);
         if (conn) m_schema = std::move(m_result_schema);
     }
     const std::string typed = std::exchange(m_pending_password, std::string{});
     const bool starter = std::exchange(m_pending_starter, false);   // s009b
     const bool sample = std::exchange(m_pending_sample, false);     // s010f
+    if (listed) {   // the Database box was empty: the server's databases, to pick from
+        if (!error.empty()) {
+            set_status("Could not list the databases: " + error, "error");
+            return;
+        }
+        m_db_list = std::move(*listed);
+        m_db_list_where = m_conn_label;
+        const auto* eng = current_engine();
+        const bool makes = eng && db::can_make_databases(eng->dialect());
+        set_status(m_db_list.empty()
+                       ? std::string("Connected, but there are no databases here you may open.") +
+                             (makes ? " Type a name in Database and press New Database to make one." : "")
+                       : std::to_string(m_db_list.size()) + " database" + (m_db_list.size() == 1 ? "" : "s") +
+                             " on this server -- click one to open it" +
+                             (makes ? ", or type a new name and press New Database." : "."),
+                   "ok");
+        show_database_list();
+        return;
+    }
+    if (!conn && missing && current_engine() && db::can_make_databases(current_engine()->dialect())) {
+        // The server is there, the database isn't: offer to make it.
+        set_status("There is no database " + m_pending.database + " on " +
+                   (m_pending.host.empty() ? std::string("this server") : m_pending.host) +
+                   " yet. Create it? Acorn can then change it, every step undoable.", "");
+        m_create_offer.set_visible(true);
+        if (auto lg = log::get(log::Area::App)) lg->info("connect: no database {} -- offered to create it", m_pending.database);
+        return;
+    }
     if (!conn) {
         set_status("Could not connect: " + error +
                    (m_pending_from_keyring ? " (The stored password may be out of date -- type it again.)" : ""),
@@ -463,6 +613,7 @@ void Shell::on_connect_done() {  // connect: back on the UI thread
         if (auto lg = log::get(log::Area::App)) lg->warn("connect failed: {}", error);
         return;
     }
+    m_db_list.clear();   // a database is open: the panel shows its tables again
     // s005b: the old journal goes first (it holds the old gate); the new
     // connection is a gate with a fresh journal -- no step carries over.
     m_journal.reset();
@@ -536,10 +687,31 @@ void Shell::on_connect_done() {  // connect: back on the UI thread
     }
 }
 
+void Shell::show_database_list() {  // connect: the server's databases, one row each
+    while (auto* child = m_tables.get_first_child()) m_tables.remove(*child);
+    for (const auto& d : m_db_list) {
+        auto row = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 10);
+        row->set_margin(6);
+        auto name = Gtk::make_managed<Gtk::Label>(d.name);
+        name->set_xalign(0.0f);
+        name->set_hexpand(true);
+        name->set_ellipsize(Pango::EllipsizeMode::END);
+        row->append(*name);
+        if (!d.known) { m_tables.append(*row); continue; }
+        auto b = Gtk::make_managed<Gtk::Label>(d.acorn ? "MADE BY ACORN" : "READ-ONLY");
+        b->add_css_class("acorn-badge");
+        b->set_tooltip_text(d.acorn ? "Acorn made it: changes allowed, each one undoable"
+                                    : "Acorn only reads a database it didn't make");
+        row->append(*b);
+        m_tables.append(*row);
+    }
+}
+
 void Shell::show_schema() {  // connect: paint the table list
     paint_graph();   // s008b: the graph follows the schema
     paint_layouts(); // s010b: and the layouts
     if (m_stack.get_visible_child_name() == "accounts") paint_accounts();   // s019a
+    if (!m_db_list.empty()) { show_database_list(); return; }
     while (auto* child = m_tables.get_first_child()) m_tables.remove(*child);
     if (m_schema.tables.empty()) {
         auto empty = Gtk::make_managed<Gtk::Label>(

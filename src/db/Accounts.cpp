@@ -217,6 +217,15 @@ std::expected<AccountList, Error> read_accounts(Connection& c, Dialect d, const 
                   "-- the file's own permissions decide who that is.";
         return out;
     }
+    if (d == Dialect::DuckDB || d == Dialect::SQLServer) {
+        AccountList out;
+        out.supported = false;
+        out.why = d == Dialect::DuckDB
+                      ? "A DuckDB file has no accounts: the file's own permissions decide who can open it."
+                      : "Acorn doesn't show SQL Server logins and users yet -- SQL Server Management Studio "
+                        "or Azure Data Studio can.";
+        return out;
+    }
     return d == Dialect::MariaDB ? read_mariadb(c, s) : read_postgres(c, s);
 }
 
